@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{ app_name }} | {{ page.nav_label }}</title>
+    <meta
+      name="description"
+      content="Base UI scaffold for the Intelligent Study-Abroad Planning & Tracking Platform."
+    />
+    <link rel="stylesheet" href="{{ url_for('static', path='/css/site.css') }}" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <div class="ambient ambient-one"></div>
+      <div class="ambient ambient-two"></div>
+      <header class="site-header">
+        <a class="brand" href="/">
+          <span class="brand-mark">AA</span>
+          <span>
+            <strong>{{ app_name }}</strong>
+            <small>{{ app_tagline }}</small>
+          </span>
+        </a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
+          Menu
+        </button>
+        <nav id="site-nav" class="site-nav">
+          {% for item in nav %}
+          <a
+            href="{{ item.href }}"
+            class="{% if item.slug == page_slug %}active{% endif %}"
+          >
+            {{ item.label }}
+          </a>
+          {% endfor %}
+        </nav>
+      </header>
+
+      <main class="page-content">
+        {% block content %}{% endblock %}
+      </main>
+
+      <footer class="site-footer">
+        <div>
+          <p>Base interface only. No feature logic, auth, or persistence has been implemented yet.</p>
+        </div>
+        <div class="footer-badges">
+          <span>Python backend</span>
+          <span>Azure-friendly deployment</span>
+          <span>Ready for sprint implementation</span>
+        </div>
+      </footer>
+    </div>
+    <script src="{{ url_for('static', path='/js/main.js') }}" defer></script>
+  </body>
+</html>
