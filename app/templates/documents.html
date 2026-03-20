@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero reveal">
+  <div class="hero-copy">
+    <p class="eyebrow">{{ page.eyebrow }}</p>
+    <h1>{{ page.headline }}</h1>
+    <p class="hero-summary">{{ page.summary }}</p>
+    <div class="badge-row">
+      {% for badge in page.badges %}
+      <span class="pill">{{ badge }}</span>
+      {% endfor %}
+    </div>
+  </div>
+  <aside class="hero-panel reveal">
+    <p class="panel-label">Upload document</p>
+    <form id="form-upload" enctype="multipart/form-data" class="form-inline">
+      <input type="text" name="doc_type" placeholder="Type (cv, sop, transcript)" required class="form-select">
+      <input type="file" name="file" required accept=".pdf,.doc,.docx">
+      <button type="submit" class="button button-primary">Upload</button>
+    </form>
+  </aside>
+</section>
+
+<section class="tab-strip reveal">
+  <div class="section-heading">
+    <p class="eyebrow">Your Documents</p>
+    <h2>{{ documents|length }} document{{ 's' if documents|length != 1 else '' }} with version history</h2>
+  </div>
+  <div class="app-list">
+    {% for doc in documents %}
+    <article class="doc-card">
+      <h3>{{ doc.label or doc.doc_type|upper }}</h3>
+      <p class="app-meta">{{ doc.doc_type }} · {{ doc.versions|length }} version{{ 's' if doc.versions|length != 1 else '' }}</p>
+      <div class="doc-versions">
+        {% for v in doc.versions|reverse %}
+        <div class="doc-version">
+          v{{ v.version_number }} — {{ v.file_name or 'file' }} ({{ (v.file_size / 1024)|round(1) }} KB) · {{ v.created_at.strftime('%Y-%m-%d') if v.created_at else '' }}
+        </div>
+        {% endfor %}
+      </div>
+      <form class="form-add-version" data-doc-id="{{ doc.id }}" enctype="multipart/form-data" style="margin-top:0.8rem;display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+        <input type="file" name="file" accept=".pdf,.doc,.docx" required>
+        <input type="text" name="notes" placeholder="Notes (optional)" style="flex:1;min-width:120px;padding:0.4rem 0.6rem;border-radius:8px;border:1px solid var(--line)">
+        <button type="submit" class="button button-secondary">Add version</button>
+      </form>
+      <div class="doc-mappings" style="margin-top:0.6rem">
+        <strong>Mapped to:</strong>
+        {% if doc.application_mappings %}
+        {% for m in doc.application_mappings %}
+        {{ m.application.program.name }}{% if m.requirement_type %} ({{ m.requirement_type }}){% endif %}{% if not loop.last %}, {% endif %}
+        {% endfor %}
+        {% else %}
+        <em>Not mapped to any application</em>
+        {% endif %}
+      </div>
+      <form class="form-map-doc" data-doc-id="{{ doc.id }}" style="margin-top:0.5rem;display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+        <select name="application_id" class="form-select" style="flex:1;min-width:180px">
+          <option value="">Map to application…</option>
+          {% for app in applications %}
+          <option value="{{ app.id }}">{{ app.program.name }}</option>
+          {% endfor %}
+        </select>
+        <input type="text" name="requirement_type" placeholder="e.g. cv, sop" style="padding:0.4rem 0.6rem;border-radius:8px;border:1px solid var(--line);width:100px">
+        <button type="submit" class="button button-secondary">Map</button>
+      </form>
+    </article>
+    {% else %}
+    <p class="empty-state">No documents yet. Upload one above.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="callout reveal">
+  <div>
+    <p class="eyebrow">Build Note</p>
+    <h2>{{ page.callout.title }}</h2>
+  </div>
+  <p>{{ page.callout.text }}</p>
+</section>
+
+<script>
+document.getElementById('form-upload')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  fd.set('doc_type', fd.get('doc_type') || 'other');
+  try {
+    const r = await fetch('/api/documents', { method: 'POST', body: fd });
+    if (r.ok) location.reload();
+    else alert((await r.json()).detail || 'Failed');
+  } catch (err) { alert('Network error'); }
+});
+
+document.querySelectorAll('.form-add-version').forEach(form => {
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const docId = form.dataset.docId;
+    const fd = new FormData(form);
+    try {
+      const r = await fetch(`/api/documents/${docId}/versions`, { method: 'POST', body: fd });
+      if (r.ok) location.reload();
+      else alert((await r.json()).detail || 'Failed');
+    } catch (err) {}
+  });
+});
+
+document.querySelectorAll('.form-map-doc').forEach(form => {
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const docId = form.dataset.docId;
+    const appId = form.querySelector('select[name="application_id"]').value;
+    const reqType = form.querySelector('input[name="requirement_type"]').value || null;
+    if (!appId) return;
+    try {
+      const r = await fetch(`/api/applications/${appId}/documents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ document_id: parseInt(docId, 10), requirement_type: reqType })
+      });
+      if (r.ok) location.reload();
+      else alert((await r.json()).detail || 'Failed');
+    } catch (err) {}
+  });
+});
+</script>
+{% endblock %}

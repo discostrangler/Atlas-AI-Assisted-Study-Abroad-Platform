@@ -1,0 +1,12 @@
+<div class="doc-mappings">
+  <strong>Documents mapped to {{ application.program.name }}:</strong>
+  {% if mappings %}
+  <ul>
+    {% for m in mappings %}
+    <li>{{ m.document.label or m.document.doc_type }} — {{ m.requirement_type or 'general' }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p><em>No documents mapped yet.</em></p>
+  {% endif %}
+</div>

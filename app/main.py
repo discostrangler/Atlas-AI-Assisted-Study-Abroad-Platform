@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+
+from app.db import init_db
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -532,9 +535,21 @@ def build_nav() -> list[dict]:
     return nav
 
 
-app = FastAPI(title=APP_NAME)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    import app.models  # noqa: F401 - ensure tables are registered
+    await init_db()
+    yield
+
+
+app = FastAPI(title=APP_NAME, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+# Include Track Application routes
+from app.routers import track
+
+app.include_router(track.router)
 
 
 def render_page(request: Request, slug: str) -> HTMLResponse:
