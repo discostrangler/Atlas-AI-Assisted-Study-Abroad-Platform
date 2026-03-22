@@ -7,6 +7,10 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from app.db import init_db
+from app.routers.onboarding import router as onboarding_router
+from app.routers.users import router as users_router
+
 BASE_DIR = Path(__file__).resolve().parent
 
 APP_NAME = "Atlas Abroad"
@@ -536,6 +540,14 @@ app = FastAPI(title=APP_NAME)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
+app.include_router(onboarding_router)
+app.include_router(users_router)
+
+
+@app.on_event("startup")
+async def startup_event() -> None:
+    await init_db()
+    
 
 def render_page(request: Request, slug: str) -> HTMLResponse:
     page = PAGES[slug]
