@@ -6,3 +6,8 @@ venv/
 uploads/
 *.db
 atlas_abroad.db
+node_modules/
+dist/
+.vite/
+frontend/node_modules/
+frontend/dist/
