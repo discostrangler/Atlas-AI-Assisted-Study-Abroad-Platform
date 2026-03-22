@@ -4,16 +4,20 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from app.core.config import settings
+from app.core.exceptions import AppError, NotFoundError
+from app.core.logging import get_logger, setup_logging
 from app.db import init_db
 
 BASE_DIR = Path(__file__).resolve().parent
 
-APP_NAME = "Atlas Abroad"
+APP_NAME = settings.app_name
 APP_TAGLINE = "Intelligent Study-Abroad Planning & Tracking Platform"
+logger = get_logger(__name__)
 
 PAGES: dict[str, dict] = {
     "dashboard": {
@@ -525,6 +529,8 @@ PAGES: dict[str, dict] = {
 def build_nav() -> list[dict]:
     nav = []
     for slug, page in PAGES.items():
+        if slug in ("shortlist", "timeline"):
+            continue
         nav.append(
             {
                 "slug": slug,
@@ -537,12 +543,25 @@ def build_nav() -> list[dict]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    setup_logging("DEBUG" if settings.debug else "INFO")
     import app.models  # noqa: F401 - ensure tables are registered
     await init_db()
+    logger.info("Application startup complete")
     yield
+    logger.info("Application shutdown")
+
+
+def _app_error_handler(request: Request, exc: AppError) -> JSONResponse:
+    status = 404 if isinstance(exc, NotFoundError) else 400
+    return JSONResponse(
+        status_code=status,
+        content={"code": exc.code, "message": exc.message, "detail": None},
+    )
 
 
 app = FastAPI(title=APP_NAME, lifespan=lifespan)
+app.add_exception_handler(NotFoundError, _app_error_handler)
+app.add_exception_handler(AppError, _app_error_handler)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 

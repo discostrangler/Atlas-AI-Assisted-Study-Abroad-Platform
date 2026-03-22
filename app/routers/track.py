@@ -3,12 +3,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import DEMO_USER_ID
+from app.schemas.application import ApplicationCreate, ApplicationStatusUpdate
+from app.schemas.document import DocumentMap
+
+from app.api.deps import get_current_user_id
+from app.core.config import settings
+from app.core.exceptions import NotFoundError, ValidationError
 from app.db import get_db
 from app.main import (
     APP_NAME,
@@ -18,13 +22,17 @@ from app.main import (
     templates,
 )
 from app.services.application_service import (
+    add_to_shortlist,
     create_application,
     get_application,
     list_applications,
     list_programs,
+    list_programs_for_new_application,
+    list_programs_not_in_shortlist,
+    list_shortlisted_programs,
+    remove_from_shortlist,
     toggle_task,
     update_application_status,
-    update_milestone_status,
 )
 from app.services.document_service import (
     add_document_version,
@@ -38,27 +46,54 @@ from app.services.document_service import (
 
 router = APIRouter()
 
-# Upload directory (create if missing)
-UPLOAD_DIR = Path("uploads").resolve()
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-
-def _user_id(_request: Request) -> int:
-    """Return current user ID. Replace with real auth (Kanthimathi) later."""
-    return DEMO_USER_ID
+UPLOAD_DIR = settings.upload_dir
 
 
 # ---- Page routes (server-rendered) ----
+
+@router.get("/tabs/shortlist")
+async def shortlist_redirect():
+    """Shortlist is now inside Applications page."""
+    return RedirectResponse(url="/tabs/applications", status_code=302)
+
+
+@router.get("/tabs/discovery", response_class=HTMLResponse)
+async def discovery_page(
+    request: Request,
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """Discovery page: browse programs and add to shortlist."""
+    programs = await list_programs(session)
+    shortlisted = await list_shortlisted_programs(session, user_id)
+    shortlisted_ids = {p.id for p in shortlisted}
+    page = PAGES["discovery"]
+    nav = build_nav()
+    return templates.TemplateResponse(
+        request,
+        "discovery.html",
+        {
+            "app_name": APP_NAME,
+            "app_tagline": APP_TAGLINE,
+            "page": page,
+            "page_slug": "discovery",
+            "nav": nav,
+            "programs": programs,
+            "shortlisted_ids": shortlisted_ids,
+        },
+    )
+
 
 @router.get("/tabs/applications", response_class=HTMLResponse)
 async def applications_page(
     request: Request,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
-    """Applications list with status tracking."""
+    """Applications page: shortlist (not started) + applications (started)."""
     applications = await list_applications(session, user_id)
-    programs = await list_programs(session)
+    shortlisted = await list_programs_for_new_application(session, user_id)
+    available_to_add = await list_programs_not_in_shortlist(session, user_id)
     page = PAGES["applications"]
     nav = build_nav()
     return templates.TemplateResponse(
@@ -71,7 +106,8 @@ async def applications_page(
             "page_slug": "applications",
             "nav": nav,
             "applications": applications,
-            "programs": programs,
+            "shortlisted": shortlisted,
+            "available_to_add": available_to_add,
         },
     )
 
@@ -81,7 +117,7 @@ async def timeline_page(
     request: Request,
     app: int | None = None,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
     """Timeline with milestones and tasks for an application."""
     applications = await list_applications(session, user_id)
@@ -89,7 +125,7 @@ async def timeline_page(
     if app:
         selected_app = await get_application(session, app, user_id)
         if not selected_app:
-            raise HTTPException(404, "Application not found")
+            raise NotFoundError("Application", app)
     page = PAGES["timeline"]
     nav = build_nav()
     return templates.TemplateResponse(
@@ -111,7 +147,7 @@ async def timeline_page(
 async def documents_page(
     request: Request,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
     """Documents with version history and application mapping."""
     documents = await list_documents(session, user_id)
@@ -138,12 +174,12 @@ async def application_documents_fragment(
     request: Request,
     app_id: int,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
     """Fragment: document mappings for an application."""
     app = await get_application(session, app_id, user_id)
     if not app:
-        raise HTTPException(404, "Application not found")
+        raise NotFoundError("Application", app_id)
     mappings = await get_application_documents(session, app_id, user_id)
     return templates.TemplateResponse(
         request,
@@ -152,28 +188,39 @@ async def application_documents_fragment(
     )
 
 
-# ---- Request models ----
-
-class CreateApplicationBody(BaseModel):
-    program_id: int
-
-
-class UpdateStatusBody(BaseModel):
-    status: str
-
-
-class MapDocumentBody(BaseModel):
-    document_id: int
-    requirement_type: str | None = None
-
-
 # ---- API routes (JSON) ----
+
+@router.post("/api/shortlist")
+async def api_add_shortlist(
+    body: ApplicationCreate,
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """Add program to shortlist."""
+    ok = await add_to_shortlist(session, user_id, body.program_id)
+    if not ok:
+        raise ValidationError("Already in shortlist")
+    return {"ok": True}
+
+
+@router.delete("/api/shortlist/{program_id}")
+async def api_remove_shortlist(
+    program_id: int,
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """Remove program from shortlist."""
+    ok = await remove_from_shortlist(session, user_id, program_id)
+    if not ok:
+        raise NotFoundError("Shortlist entry", program_id)
+    return {"ok": True}
+
 
 @router.post("/api/applications")
 async def api_create_application(
-    body: CreateApplicationBody,
+    body: ApplicationCreate,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
     """Create a new application from a program."""
     app = await create_application(session, user_id, body.program_id)
@@ -183,54 +230,39 @@ async def api_create_application(
 @router.patch("/api/applications/{app_id}/status")
 async def api_update_status(
     app_id: int,
-    body: UpdateStatusBody,
+    body: ApplicationStatusUpdate,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
     """Update application status."""
     from app.models.application import ApplicationStatus
 
-    try:
-        st = ApplicationStatus(body.status)
-    except ValueError:
-        raise HTTPException(400, f"Invalid status: {body.status}")
-    app = await update_application_status(session, app_id, user_id, st)
+    app = await update_application_status(
+        session, app_id, user_id, ApplicationStatus(body.status.value)
+    )
     if not app:
-        raise HTTPException(404, "Application not found")
+        raise NotFoundError("Application", app_id)
     return {"id": app.id, "status": app.status.value}
-
-
-@router.patch("/api/milestones/{milestone_id}/status")
-async def api_update_milestone_status(
-    milestone_id: int,
-    body: UpdateStatusBody,
-    session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
-):
-    """Update milestone status."""
-    from app.models.milestone import MilestoneStatus
-
-    try:
-        st = MilestoneStatus(body.status)
-    except ValueError:
-        raise HTTPException(400, f"Invalid status: {body.status}")
-    m = await update_milestone_status(session, milestone_id, user_id, st)
-    if not m:
-        raise HTTPException(404, "Milestone not found")
-    return {"id": m.id, "status": m.status.value}
 
 
 @router.post("/api/tasks/{task_id}/toggle")
 async def api_toggle_task(
     task_id: int,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
     """Toggle task completion."""
     t = await toggle_task(session, task_id, user_id)
     if not t:
-        raise HTTPException(404, "Task not found")
-    return {"id": t.id, "completed": t.completed}
+        raise NotFoundError("Task", task_id)
+    # Milestone status is auto-derived; include for UI update
+    m = t.milestone
+    return {
+        "id": t.id,
+        "completed": t.completed,
+        "milestone_id": m.id if m else t.milestone_id,
+        "milestone_status": m.status.value if m else "pending",
+    }
 
 
 @router.post("/api/documents")
@@ -239,7 +271,7 @@ async def api_create_document(
     file: UploadFile = ...,
     label: str | None = Form(None),
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
     """Create document with initial version (file upload)."""
     safe_type = doc_type.lower().strip() or "other"
@@ -266,12 +298,12 @@ async def api_add_version(
     file: UploadFile = ...,
     notes: str | None = Form(None),
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
     """Add a new version to a document."""
     doc = await get_document_with_versions(session, doc_id, user_id)
     if not doc:
-        raise HTTPException(404, "Document not found")
+        raise NotFoundError("Document", doc_id)
     safe_name = file.filename or f"v{len(doc.versions)+1}"
     path = UPLOAD_DIR / f"{user_id}_{doc.doc_type}_v{len(doc.versions)+1}_{safe_name}"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -286,16 +318,16 @@ async def api_add_version(
 @router.post("/api/applications/{app_id}/documents")
 async def api_map_document(
     app_id: int,
-    body: MapDocumentBody,
+    body: DocumentMap,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
     """Map a document to an application."""
     m = await map_document_to_application(
         session, app_id, body.document_id, user_id, body.requirement_type
     )
     if not m:
-        raise HTTPException(400, "Invalid application or document")
+        raise ValidationError("Invalid application or document")
     return {"id": m.id}
 
 
@@ -304,10 +336,10 @@ async def api_unmap_document(
     app_id: int,
     mapping_id: int,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(_user_id),
+    user_id: int = Depends(get_current_user_id),
 ):
     """Remove document mapping from application."""
     ok = await unmap_document_from_application(session, mapping_id, user_id)
     if not ok:
-        raise HTTPException(404, "Mapping not found")
+        raise NotFoundError("Document mapping", mapping_id)
     return {"ok": True}

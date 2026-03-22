@@ -6,12 +6,16 @@ from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
-from app.config import DATABASE_URL
+from app.core.config import settings
+
+_connect_args = {}
+if "sqlite" in settings.database_url:
+    _connect_args["check_same_thread"] = False
 
 engine = create_async_engine(
-    DATABASE_URL,
-    echo=False,
-    connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {},
+    settings.database_url,
+    echo=settings.debug,
+    connect_args=_connect_args,
 )
 
 async_session_maker = async_sessionmaker(

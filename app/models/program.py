@@ -22,3 +22,6 @@ class Program(Base):
     applications: Mapped[list["Application"]] = relationship(
         "Application", back_populates="program", cascade="all, delete-orphan"
     )
+    shortlist_items: Mapped[list["Shortlist"]] = relationship(
+        "Shortlist", back_populates="program", cascade="all, delete-orphan"
+    )

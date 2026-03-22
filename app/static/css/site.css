@@ -181,6 +181,10 @@ h3 {
   border-radius: var(--radius-xl);
 }
 
+.hero--single {
+  grid-template-columns: 1fr;
+}
+
 .hero-copy,
 .hero-panel {
   padding: 1.35rem;
@@ -317,6 +321,26 @@ h1 {
   font-size: clamp(1.5rem, 2vw, 2.2rem);
 }
 
+.timeline-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.timeline-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.timeline-toolbar .app-dropdown,
+.timeline-toolbar .form-select {
+  min-width: 220px;
+}
+
 .feature-links {
   display: flex;
   flex-wrap: wrap;
@@ -444,9 +468,7 @@ h1 {
 @media (max-width: 960px) {
   .hero,
   .content-grid,
-  .callout {
-    grid-template-columns: 1fr;
-  }
+  .callout,
 
   .metric-grid,
   .card-grid {
@@ -519,6 +541,107 @@ h1 {
   padding: 2rem;
   text-align: center;
   color: var(--muted);
+}
+
+.sub-window {
+  margin-top: 1.5rem;
+  border-radius: var(--radius-xl);
+  background: var(--panel);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.sub-tabs {
+  display: flex;
+  gap: 0;
+  padding: 0 0.5rem;
+  border-bottom: 1px solid var(--line);
+  background: rgba(255, 250, 241, 0.5);
+}
+
+.sub-tab {
+  padding: 0.9rem 1.2rem;
+  border: none;
+  background: transparent;
+  font-size: 0.95rem;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  transition: 180ms ease;
+}
+
+.sub-tab:hover {
+  color: var(--ink);
+}
+
+.sub-tab.active {
+  color: var(--accent-deep);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+.pill-count {
+  font-size: 0.8rem;
+}
+
+.sub-content {
+  padding: 1.2rem 1.3rem;
+}
+
+.sub-pane {
+  display: none;
+}
+
+.sub-pane.active {
+  display: block;
+}
+
+.pane-head {
+  margin-bottom: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.panel-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.pane-status {
+  margin: 0 0 0 auto;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.pane-head .form-inline {
+  flex-direction: row;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.pane-head .form-select {
+  min-width: 200px;
+}
+
+.pane-body {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.pane-body .app-card {
+  margin-bottom: 0.75rem;
+}
+
+.pane-body .app-card:last-child {
+  margin-bottom: 0;
 }
 .timeline-milestone {
   padding: 1rem 1.2rem;

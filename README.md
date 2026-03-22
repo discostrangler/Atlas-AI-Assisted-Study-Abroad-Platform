@@ -46,13 +46,25 @@ If you want to run in-process route tests with FastAPI's `TestClient`, also inst
 pip install -r requirements-dev.txt
 ```
 
-3. Start the app:
+3. Seed the database (first run):
+
+```bash
+python -m app.seed
+```
+
+4. Start the app:
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-4. Open `http://127.0.0.1:8000`
+Or use the run script (kills any process on ports 8000–8002 first):
+
+```bash
+./scripts/run.sh
+```
+
+5. Open `http://127.0.0.1:8000`
 
 ## Azure deployment
 
