@@ -17,11 +17,7 @@ export default function MainLayout({ routes }) {
     <div className="app-shell">
       <header className="site-header">
         <div className="brand-block">
-          <span className="brand-mark">AT</span>
-          <div>
-            <p className="brand-name">Atlas</p>
-            <p className="brand-tagline">React + FastAPI study-abroad planning workspace</p>
-          </div>
+          <p className="brand-name bungee-regular">Atlas</p>
         </div>
 
         <div className="header-actions">
