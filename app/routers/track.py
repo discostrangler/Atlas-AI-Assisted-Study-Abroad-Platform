@@ -190,6 +190,40 @@ async def application_documents_fragment(
 
 # ---- API routes (JSON) ----
 
+@router.get("/api/applications/overview")
+async def api_applications_overview(
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """JSON overview for React Applications page: shortlisted, available_to_add, applications."""
+    shortlisted = await list_programs_for_new_application(session, user_id)
+    available_to_add = await list_programs_not_in_shortlist(session, user_id)
+    applications = await list_applications(session, user_id)
+    return {
+        "shortlisted": [
+            {"id": p.id, "name": p.name, "university": p.university, "country": p.country}
+            for p in shortlisted
+        ],
+        "available_to_add": [
+            {"id": p.id, "name": p.name, "university": p.university, "country": p.country}
+            for p in available_to_add
+        ],
+        "applications": [
+            {
+                "id": a.id,
+                "status": a.status.value,
+                "program": {
+                    "id": a.program.id,
+                    "name": a.program.name,
+                    "university": a.program.university,
+                    "country": a.program.country,
+                },
+            }
+            for a in applications
+        ],
+    }
+
+
 @router.post("/api/shortlist")
 async def api_add_shortlist(
     body: ApplicationCreate,
