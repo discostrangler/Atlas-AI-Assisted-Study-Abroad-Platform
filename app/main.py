@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -17,6 +18,8 @@ from app.planning_service import (
     export_plan_ical,
     generate_personalized_plan,
 )
+
+from app.db import init_db
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
@@ -552,8 +555,21 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    import app.models  # noqa: F401 - ensure tables are registered
+    await init_db()
+    yield
+
+
+app = FastAPI(title=APP_NAME, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+# Include Track Application routes
+from app.routers import track
+
+app.include_router(track.router)
 
 
 class PlanningRequest(BaseModel):

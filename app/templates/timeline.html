@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero reveal">
+  <div class="hero-copy">
+    <p class="eyebrow">{{ page.eyebrow }}</p>
+    <h1>{{ page.headline }}</h1>
+    <p class="hero-summary">{{ page.summary }}</p>
+    <div class="badge-row">
+      {% for badge in page.badges %}
+      <span class="pill">{{ badge }}</span>
+      {% endfor %}
+    </div>
+  </div>
+  <aside class="hero-panel reveal">
+    <p class="panel-label">Select application</p>
+    <nav class="app-switcher">
+      {% for app in applications %}
+      <a href="/tabs/timeline?app={{ app.id }}" class="button button-secondary {% if selected_application and selected_application.id == app.id %}active{% endif %}">
+        {{ app.program.name|truncate(25) }}
+      </a>
+      {% endfor %}
+      {% if not applications %}
+      <p class="empty-hint">No applications. <a href="/tabs/applications">Create one</a> first.</p>
+      {% endif %}
+    </nav>
+  </aside>
+</section>
+
+{% if selected_application %}
+<section class="tab-strip reveal">
+  <div class="section-heading">
+    <p class="eyebrow">Progress</p>
+    <h2>{{ selected_application.program.name }} — {{ selected_application.program.university }}</h2>
+  </div>
+  <div class="timeline">
+    {% for m in selected_application.milestones %}
+    <div class="timeline-milestone {% if m.status.value == 'completed' %}completed{% endif %}" data-milestone-id="{{ m.id }}">
+      <div class="milestone-header">
+        <strong>{{ m.name }}</strong>
+        <select class="milestone-status-select" data-milestone-id="{{ m.id }}" data-current="{{ m.status.value }}">
+          <option value="pending" {% if m.status.value == 'pending' %}selected{% endif %}>Pending</option>
+          <option value="in_progress" {% if m.status.value == 'in_progress' %}selected{% endif %}>In progress</option>
+          <option value="completed" {% if m.status.value == 'completed' %}selected{% endif %}>Completed</option>
+        </select>
+      </div>
+      <div class="timeline-tasks">
+        {% for t in m.tasks %}
+        <label class="timeline-task {% if t.completed %}done{% endif %}">
+          <input type="checkbox" class="task-toggle" data-task-id="{{ t.id }}" {% if t.completed %}checked{% endif %}>
+          <span>{{ t.name }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<section class="tab-strip reveal">
+  <p class="empty-state">Select an application from the panel to view its timeline.</p>
+</section>
+{% endif %}
+
+<section class="callout reveal">
+  <div>
+    <p class="eyebrow">Build Note</p>
+    <h2>{{ page.callout.title }}</h2>
+  </div>
+  <p>{{ page.callout.text }}</p>
+</section>
+
+<script>
+document.querySelectorAll('.task-toggle').forEach(cb => {
+  cb.addEventListener('change', async () => {
+    const taskId = cb.dataset.taskId;
+    try {
+      const r = await fetch(`/api/tasks/${taskId}/toggle`, { method: 'POST' });
+      const data = await r.json();
+      if (r.ok) {
+        const label = cb.closest('.timeline-task');
+        label.classList.toggle('done', data.completed);
+      }
+    } catch (err) {}
+  });
+});
+
+document.querySelectorAll('.milestone-status-select').forEach(el => {
+  el.addEventListener('change', async () => {
+    const mid = el.dataset.milestoneId;
+    const status = el.value;
+    try {
+      const r = await fetch(`/api/milestones/${mid}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      if (r.ok) {
+        const ms = el.closest('.timeline-milestone');
+        ms.classList.toggle('completed', status === 'completed');
+      }
+    } catch (err) {}
+  });
+});
+</script>
+{% endblock %}
