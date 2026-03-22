@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero reveal hero--single">
+  <div class="hero-copy">
+    <p class="eyebrow">{{ page.eyebrow }}</p>
+    <h1>{{ page.headline }}</h1>
+    <p class="hero-summary">{{ page.summary }}</p>
+    <div class="badge-row">
+      {% for badge in page.badges %}
+      <span class="pill">{{ badge }}</span>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="tab-strip reveal">
+  <div class="section-heading">
+    <p class="eyebrow">Program catalog</p>
+    <h2>Browse and add to shortlist</h2>
+  </div>
+  {% if programs %}
+  <div class="app-list">
+    {% for p in programs %}
+    <article class="app-card">
+      <div class="app-card-main">
+        <h3>{{ p.name }}</h3>
+        <p class="app-meta">{{ p.university }}{% if p.country %} · {{ p.country }}{% endif %}</p>
+        {% if p.major %}
+        <p class="app-meta">{{ p.major }}{% if p.intake_term %} · {{ p.intake_term }}{% endif %}</p>
+        {% endif %}
+      </div>
+      <div class="app-card-actions">
+        {% if p.id in shortlisted_ids %}
+        <span class="pill pill-status">In shortlist</span>
+        <a href="/tabs/applications" class="button button-secondary">View Applications</a>
+        {% else %}
+        <button type="button" class="button button-primary btn-add-shortlist" data-program-id="{{ p.id }}">Add to shortlist</button>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty-state">No programs available.</p>
+  {% endif %}
+</section>
+
+<section class="callout reveal">
+  <div>
+    <p class="eyebrow">Build Note</p>
+    <h2>{{ page.callout.title }}</h2>
+  </div>
+  <p>{{ page.callout.text }}</p>
+</section>
+
+<script>
+document.querySelectorAll('.btn-add-shortlist').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const programId = btn.dataset.programId;
+    try {
+      const r = await fetch('/api/shortlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ program_id: parseInt(programId, 10) })
+      });
+      if (r.ok) window.location.href = '/tabs/applications';
+      else alert((await r.json()).message || 'Failed');
+    } catch (err) { alert('Network error'); }
+  });
+});
+</script>
+{% endblock %}

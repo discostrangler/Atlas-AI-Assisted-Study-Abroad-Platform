@@ -35,7 +35,7 @@
       <div class="doc-versions">
         {% for v in doc.versions|reverse %}
         <div class="doc-version">
-          v{{ v.version_number }} — {{ v.file_name or 'file' }} ({{ (v.file_size / 1024)|round(1) }} KB) · {{ v.created_at.strftime('%Y-%m-%d') if v.created_at else '' }}
+          v{{ v.version_number }} — {{ v.file_name or 'file' }} ({{ ((v.file_size or 0) / 1024)|round(1) }} KB) · {{ v.created_at.strftime('%Y-%m-%d') if v.created_at else '' }}
         </div>
         {% endfor %}
       </div>
@@ -48,7 +48,7 @@
         <strong>Mapped to:</strong>
         {% if doc.application_mappings %}
         {% for m in doc.application_mappings %}
-        {{ m.application.program.name }}{% if m.requirement_type %} ({{ m.requirement_type }}){% endif %}{% if not loop.last %}, {% endif %}
+        {% if m.application and m.application.program %}{{ m.application.program.name }}{% if m.requirement_type %} ({{ m.requirement_type }}){% endif %}{{ ", " if not loop.last else "" }}{% endif %}
         {% endfor %}
         {% else %}
         <em>Not mapped to any application</em>
