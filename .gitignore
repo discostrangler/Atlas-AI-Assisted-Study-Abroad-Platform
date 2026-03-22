@@ -3,9 +3,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
-uploads/
-*.db
-atlas_abroad.db
+
 node_modules/
 dist/
 .vite/
