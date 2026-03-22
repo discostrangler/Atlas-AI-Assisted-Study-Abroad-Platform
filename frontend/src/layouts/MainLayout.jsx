@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 
-const THEME_STORAGE_KEY = "gradpilot-theme";
+const THEME_STORAGE_KEY = "atlas-theme";
 
 export default function MainLayout({ routes }) {
   const [theme, setTheme] = useState(() => {
@@ -17,9 +17,9 @@ export default function MainLayout({ routes }) {
     <div className="app-shell">
       <header className="site-header">
         <div className="brand-block">
-          <span className="brand-mark">GP</span>
+          <span className="brand-mark">AT</span>
           <div>
-            <p className="brand-name">GradPilot</p>
+            <p className="brand-name">Atlas</p>
             <p className="brand-tagline">React frontend base for study-abroad planning</p>
           </div>
         </div>
