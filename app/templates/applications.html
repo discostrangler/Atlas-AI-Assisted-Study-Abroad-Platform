@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero reveal">
+  <div class="hero-copy">
+    <p class="eyebrow">{{ page.eyebrow }}</p>
+    <h1>{{ page.headline }}</h1>
+    <p class="hero-summary">{{ page.summary }}</p>
+    <div class="badge-row">
+      {% for badge in page.badges %}
+      <span class="pill">{{ badge }}</span>
+      {% endfor %}
+    </div>
+  </div>
+  <aside class="hero-panel reveal">
+    <p class="panel-label">Start new application</p>
+    <form id="form-new-app" class="form-inline">
+      <select name="program_id" required class="form-select">
+        <option value="">Choose program…</option>
+        {% for p in programs %}
+        <option value="{{ p.id }}">{{ p.name }} — {{ p.university }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="button button-primary">Start Application</button>
+    </form>
+  </aside>
+</section>
+
+<section class="tab-strip reveal">
+  <div class="section-heading">
+    <p class="eyebrow">Your Applications</p>
+    <h2>{{ applications|length }} application{{ 's' if applications|length != 1 else '' }} in progress</h2>
+  </div>
+  <div class="app-list">
+    {% for app in applications %}
+    <article class="app-card" data-app-id="{{ app.id }}">
+      <div class="app-card-main">
+        <h3>{{ app.program.name }}</h3>
+        <p class="app-meta">{{ app.program.university }}{% if app.program.country %} · {{ app.program.country }}{% endif %}</p>
+        <div class="app-status-row">
+          <select class="status-select" data-app-id="{{ app.id }}" data-current="{{ app.status.value }}">
+            <option value="not_started" {% if app.status.value == 'not_started' %}selected{% endif %}>Not started</option>
+            <option value="in_progress" {% if app.status.value == 'in_progress' %}selected{% endif %}>In progress</option>
+            <option value="submitted" {% if app.status.value == 'submitted' %}selected{% endif %}>Submitted</option>
+            <option value="decision" {% if app.status.value == 'decision' %}selected{% endif %}>Decision</option>
+          </select>
+          <span class="pill pill-status">{{ app.status.value.replace('_', ' ') }}</span>
+        </div>
+      </div>
+      <div class="app-card-actions">
+        <a href="/tabs/timeline?app={{ app.id }}" class="button button-secondary">View Timeline</a>
+        <a href="/tabs/documents" class="button button-secondary">Documents</a>
+      </div>
+    </article>
+    {% else %}
+    <p class="empty-state">No applications yet. Start one from the panel above.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="callout reveal">
+  <div>
+    <p class="eyebrow">Build Note</p>
+    <h2>{{ page.callout.title }}</h2>
+  </div>
+  <p>{{ page.callout.text }}</p>
+</section>
+
+<script>
+document.getElementById('form-new-app')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const sel = e.target.querySelector('select[name="program_id"]');
+  const programId = parseInt(sel.value, 10);
+  if (!programId) return;
+  try {
+    const r = await fetch('/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ program_id: programId })
+    });
+    const data = await r.json();
+    if (r.ok) location.reload();
+    else alert(data.detail || 'Failed');
+  } catch (err) {
+    alert('Network error');
+  }
+});
+
+document.querySelectorAll('.status-select').forEach(el => {
+  el.addEventListener('change', async () => {
+    const appId = el.dataset.appId;
+    const status = el.value;
+    try {
+      const r = await fetch(`/api/applications/${appId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      if (r.ok) location.reload();
+      else alert((await r.json()).detail || 'Failed');
+    } catch (err) {
+      alert('Network error');
+    }
+  });
+});
+</script>
+{% endblock %}
