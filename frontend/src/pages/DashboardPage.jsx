@@ -21,7 +21,7 @@ export default function DashboardPage() {
     <>
       <PageHero
         eyebrow="Frontend Base"
-        title="A React shell for GradPilot"
+        title="A React shell for Atlas"
         summary="Use this frontend as the client application for your future Django backend. The current version focuses on layout, routing, and a clean starting point."
         actions={[
           { label: "Explore discovery", href: "/discovery", variant: "button" },

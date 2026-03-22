@@ -1,6 +1,6 @@
-# GradPilot Frontend
+# Atlas Frontend
 
-This is a base React frontend scaffold for GradPilot.
+This is a base React frontend scaffold for Atlas.
 
 ## Stack
 
