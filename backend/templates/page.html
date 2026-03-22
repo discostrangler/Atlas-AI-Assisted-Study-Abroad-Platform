@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero reveal">
+  <div class="hero-copy">
+    <p class="eyebrow">{{ page.eyebrow }}</p>
+    <h1>{{ page.headline }}</h1>
+    <p class="hero-summary">{{ page.summary }}</p>
+
+    <div class="badge-row">
+      {% for badge in page.badges %}
+      <span class="pill">{{ badge }}</span>
+      {% endfor %}
+    </div>
+
+    <div class="hero-actions">
+      <a class="button button-primary" href="/tabs/discovery">Open discovery</a>
+      <a class="button button-secondary" href="/tabs/applications">View applications</a>
+    </div>
+  </div>
+
+  <aside class="hero-panel reveal">
+    <p class="panel-label">Sprint coverage</p>
+    <div class="metric-grid">
+      {% for metric in page.metrics %}
+      <article class="metric-card">
+        <strong>{{ metric.value }}</strong>
+        <span>{{ metric.label }}</span>
+      </article>
+      {% endfor %}
+    </div>
+  </aside>
+</section>
+
+<section class="tab-strip reveal">
+  <div class="section-heading">
+    <p class="eyebrow">Feature Tabs</p>
+    <h2>All planned modules remain visible from day one</h2>
+  </div>
+  <div class="feature-links">
+    {% for item in feature_pages %}
+    <a
+      href="{{ item.href }}"
+      class="feature-link {% if item.slug == page_slug %}active{% endif %}"
+    >
+      {{ item.label }}
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="content-grid">
+  <div class="section-block reveal">
+    <div class="section-heading">
+      <p class="eyebrow">Placeholder Experience</p>
+      <h2>Designed to look complete without implementing the workflows yet</h2>
+    </div>
+    <div class="card-grid">
+      {% for card in page.cards %}
+      <article class="info-card">
+        <h3>{{ card.title }}</h3>
+        <p>{{ card.text }}</p>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+
+  <aside class="section-block reveal">
+    <div class="section-heading">
+      <p class="eyebrow">Implementation Queue</p>
+      <h2>What still needs real engineering work</h2>
+    </div>
+    <ul class="checklist">
+      {% for item in page.checklist %}
+      <li>{{ item }}</li>
+      {% endfor %}
+    </ul>
+  </aside>
+</section>
+
+<section class="callout reveal">
+  <div>
+    <p class="eyebrow">Build Note</p>
+    <h2>{{ page.callout.title }}</h2>
+  </div>
+  <p>{{ page.callout.text }}</p>
+</section>
+{% endblock %}

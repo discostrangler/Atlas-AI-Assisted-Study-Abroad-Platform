@@ -1,0 +1,273 @@
+"""Django ORM service layer for tracking workflows."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.utils import timezone
+
+from .models import (
+    Application,
+    ApplicationDocument,
+    ApplicationStatus,
+    Document,
+    DocumentVersion,
+    Milestone,
+    MilestoneStatus,
+    Program,
+    Shortlist,
+    Task,
+)
+
+User = get_user_model()
+
+DEFAULT_MILESTONES = {
+    "Requirements": ["Gather transcripts", "Request recommendations", "Prepare CV"],
+    "Preparation": ["Draft personal statement", "Tailor documents per program"],
+    "Submission": ["Submit application", "Pay fees", "Send documents"],
+    "Decision": ["Track decision", "Accept or decline offer"],
+}
+
+
+def get_demo_user():
+    user, _ = User.objects.get_or_create(
+        id=settings.DEMO_USER_ID,
+        defaults={
+            "username": "demo",
+            "email": "demo@atlas.edu",
+            "first_name": "Demo",
+            "last_name": "Student",
+        },
+    )
+    return user
+
+
+@transaction.atomic
+def ensure_demo_data():
+    user = get_demo_user()
+    if Program.objects.count() == 0:
+        Program.objects.bulk_create(
+            [
+                Program(name="MSc Computer Science", university="ETH Zurich", country="Switzerland", major="Computer Science", intake_term="Fall 2026"),
+                Program(name="MS Data Science", university="Stanford University", country="USA", major="Data Science", intake_term="Fall 2026"),
+                Program(name="MSc AI", university="University of Edinburgh", country="UK", major="Artificial Intelligence", intake_term="Fall 2026"),
+            ]
+        )
+
+    for program in Program.objects.all():
+        Shortlist.objects.get_or_create(user=user, program=program)
+
+    for program in Program.objects.order_by("id")[:2]:
+        application, created = Application.objects.get_or_create(user=user, program=program)
+        if created:
+            for order, (name, task_names) in enumerate(DEFAULT_MILESTONES.items()):
+                milestone = Milestone.objects.create(application=application, name=name, order=order)
+                for task_order, task_name in enumerate(task_names):
+                    Task.objects.create(milestone=milestone, name=task_name, order=task_order)
+
+    if Document.objects.filter(user=user).count() == 0:
+        doc_cv = create_document(user, "cv", "uploads/demo/cv_v1.pdf", "CV_2026.pdf", 1024, "Resume")
+        doc_sop = create_document(user, "sop", "uploads/demo/sop_v1.pdf", "SOP_ETH.pdf", 2048, "Statement of Purpose")
+        first_app = Application.objects.filter(user=user).order_by("id").first()
+        if first_app:
+            ApplicationDocument.objects.get_or_create(application=first_app, document=doc_cv, defaults={"requirement_type": "cv"})
+            ApplicationDocument.objects.get_or_create(application=first_app, document=doc_sop, defaults={"requirement_type": "personal_statement"})
+    return user
+
+
+def compute_milestone_status(milestone: Milestone) -> str:
+    tasks = list(milestone.tasks.all())
+    if not tasks:
+        return milestone.status
+    completed = sum(1 for task in tasks if task.completed)
+    if completed == 0:
+        return MilestoneStatus.PENDING
+    if completed == len(tasks):
+        return MilestoneStatus.COMPLETED
+    return MilestoneStatus.IN_PROGRESS
+
+
+def refresh_milestone_statuses(application: Application):
+    for milestone in application.milestones.all():
+        new_status = compute_milestone_status(milestone)
+        if milestone.status != new_status:
+            milestone.status = new_status
+            milestone.save(update_fields=["status", "updated_at"])
+
+
+def list_applications(user):
+    applications = list(
+        Application.objects.filter(user=user)
+        .select_related("program")
+        .prefetch_related("milestones__tasks", "document_mappings")
+        .order_by("-updated_at")
+    )
+    for application in applications:
+        refresh_milestone_statuses(application)
+    return applications
+
+
+def get_application(user, application_id: int):
+    application = (
+        Application.objects.filter(user=user, id=application_id)
+        .select_related("program")
+        .prefetch_related("milestones__tasks", "document_mappings__document", "document_mappings__document_version")
+        .first()
+    )
+    if application:
+        refresh_milestone_statuses(application)
+    return application
+
+
+@transaction.atomic
+def create_application(user, program_id: int):
+    if Application.objects.filter(user=user, program_id=program_id).exists():
+        raise ValueError("Application for this program already exists")
+    application = Application.objects.create(user=user, program_id=program_id)
+    for order, (name, task_names) in enumerate(DEFAULT_MILESTONES.items()):
+        milestone = Milestone.objects.create(application=application, name=name, order=order)
+        for task_order, task_name in enumerate(task_names):
+            Task.objects.create(milestone=milestone, name=task_name, order=task_order)
+    return application
+
+
+def update_application_status(user, application_id: int, status: str):
+    application = Application.objects.filter(user=user, id=application_id).first()
+    if not application:
+        return None
+    application.status = status
+    application.save(update_fields=["status", "updated_at"])
+    return application
+
+
+def update_milestone_status(user, milestone_id: int, status: str):
+    milestone = Milestone.objects.filter(id=milestone_id, application__user=user).first()
+    if not milestone:
+        return None
+    milestone.status = status
+    milestone.save(update_fields=["status", "updated_at"])
+    if status == MilestoneStatus.COMPLETED:
+        milestone.tasks.update(completed=True, completed_at=timezone.now())
+    return milestone
+
+
+def toggle_task(user, task_id: int):
+    task = Task.objects.filter(id=task_id, milestone__application__user=user).select_related("milestone").first()
+    if not task:
+        return None
+    task.completed = not task.completed
+    task.completed_at = timezone.now() if task.completed else None
+    task.save(update_fields=["completed", "completed_at"])
+    milestone = task.milestone
+    milestone.status = compute_milestone_status(milestone)
+    milestone.save(update_fields=["status", "updated_at"])
+    return task
+
+
+def list_programs():
+    return list(Program.objects.order_by("name"))
+
+
+def list_shortlisted_programs(user):
+    return list(Program.objects.filter(shortlist_items__user=user).order_by("name"))
+
+
+def list_programs_not_in_shortlist(user):
+    shortlisted_ids = Shortlist.objects.filter(user=user).values_list("program_id", flat=True)
+    return list(Program.objects.exclude(id__in=shortlisted_ids).order_by("name"))
+
+
+def add_to_shortlist(user, program_id: int) -> bool:
+    _, created = Shortlist.objects.get_or_create(user=user, program_id=program_id)
+    return created
+
+
+def remove_from_shortlist(user, program_id: int) -> bool:
+    deleted, _ = Shortlist.objects.filter(user=user, program_id=program_id).delete()
+    return bool(deleted)
+
+
+def list_documents(user):
+    documents = list(
+        Document.objects.filter(user=user)
+        .prefetch_related("versions", "application_mappings__application__program")
+        .order_by("-updated_at")
+    )
+    for document in documents:
+        for version in document.versions.all():
+            version.size_kb = round(((version.file_size or 0) / 1024), 1)
+            version.created_label = version.created_at.strftime("%Y-%m-%d") if version.created_at else ""
+    return documents
+
+
+def get_document(document_id: int, user):
+    return Document.objects.filter(id=document_id, user=user).prefetch_related("versions", "application_mappings").first()
+
+
+def create_document(user, doc_type: str, file_path: str, file_name: str | None = None, file_size: int | None = None, label: str | None = None):
+    document = Document.objects.create(user=user, doc_type=doc_type, label=label or doc_type.upper())
+    DocumentVersion.objects.create(
+        document=document,
+        version_number=1,
+        file_path=file_path,
+        file_name=file_name or "",
+        file_size=file_size,
+    )
+    return document
+
+
+def add_document_version(user, document_id: int, file_path: str, file_name: str | None = None, file_size: int | None = None, notes: str | None = None):
+    document = get_document(document_id, user)
+    if not document:
+        return None
+    latest = document.versions.first()
+    next_version = latest.version_number + 1 if latest else 1
+    return DocumentVersion.objects.create(
+        document=document,
+        version_number=next_version,
+        file_path=file_path,
+        file_name=file_name or "",
+        file_size=file_size,
+        notes=notes or "",
+    )
+
+
+def map_document_to_application(user, application_id: int, document_id: int, requirement_type: str | None = None, document_version_id: int | None = None):
+    application = Application.objects.filter(id=application_id, user=user).first()
+    document = Document.objects.filter(id=document_id, user=user).first()
+    if not application or not document:
+        return None
+    document_version = None
+    if document_version_id:
+        document_version = DocumentVersion.objects.filter(id=document_version_id, document=document).first()
+    return ApplicationDocument.objects.create(
+        application=application,
+        document=document,
+        document_version=document_version,
+        requirement_type=requirement_type or "",
+    )
+
+
+def unmap_document_from_application(user, mapping_id: int):
+    deleted, _ = ApplicationDocument.objects.filter(id=mapping_id, application__user=user).delete()
+    return bool(deleted)
+
+
+def get_application_documents(user, application_id: int):
+    return list(
+        ApplicationDocument.objects.filter(application_id=application_id, application__user=user)
+        .select_related("application__program", "document", "document_version")
+        .prefetch_related("document__versions")
+    )
+
+
+def save_uploaded_file(file_obj, prefix: str) -> tuple[str, int]:
+    upload_dir = Path(settings.UPLOAD_ROOT)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    target_path = upload_dir / prefix
+    with target_path.open("wb") as handle:
+        for chunk in file_obj.chunks():
+            handle.write(chunk)
+    return str(target_path), target_path.stat().st_size

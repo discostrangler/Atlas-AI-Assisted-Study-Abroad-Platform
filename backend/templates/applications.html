@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero reveal">
+  <div class="hero-copy">
+    <p class="eyebrow">{{ page.eyebrow }}</p>
+    <h1>{{ page.headline }}</h1>
+    <p class="hero-summary">{{ page.summary }}</p>
+    <div class="badge-row">
+      {% for badge in page.badges %}
+      <span class="pill">{{ badge }}</span>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="sub-window reveal">
+  <div class="sub-tabs">
+    <button type="button" class="sub-tab active" data-tab="shortlist">Shortlist <span class="pill pill-count">{{ shortlisted|length }}</span></button>
+    <button type="button" class="sub-tab" data-tab="applications">Applications <span class="pill pill-count">{{ applications|length }}</span></button>
+  </div>
+  <div class="sub-content">
+    <div class="sub-pane active" id="pane-shortlist">
+      <div class="pane-head">
+        <p class="panel-desc">Not started to apply</p>
+        {% if available_to_add %}
+        <form id="form-add-shortlist" class="form-inline">
+          <select name="program_id" class="form-select" required>
+            <option value="">Add program…</option>
+            {% for p in available_to_add %}
+            <option value="{{ p.id }}">{{ p.name }} — {{ p.university }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="button button-secondary">Add</button>
+        </form>
+        {% else %}
+        <p class="pane-status">All programs are in your shortlist. <a href="/tabs/discovery">Browse Discovery</a> to add more.</p>
+        {% endif %}
+      </div>
+      <div class="pane-body">
+        {% for p in shortlisted %}
+        <article class="app-card shortlist-card">
+          <div class="app-card-main">
+            <h3>{{ p.name }}</h3>
+            <p class="app-meta">{{ p.university }}{% if p.country %} · {{ p.country }}{% endif %}</p>
+          </div>
+          <div class="app-card-actions">
+            <button type="button" class="button button-primary btn-start-app" data-program-id="{{ p.id }}">Start Application</button>
+            <button type="button" class="button button-secondary btn-remove" data-program-id="{{ p.id }}">Remove</button>
+          </div>
+        </article>
+        {% empty %}
+        <p class="empty-state">{% if available_to_add %}No programs in shortlist yet. Add above or browse <a href="/tabs/discovery">Discovery</a>.{% else %}All programs are in your shortlist. Browse <a href="/tabs/discovery">Discovery</a> to find more programs to add.{% endif %}</p>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="sub-pane" id="pane-applications">
+      <div class="pane-head">
+        <p class="panel-desc">Started / in progress</p>
+      </div>
+      <div class="pane-body">
+        {% for app in applications %}
+        <article class="app-card" data-app-id="{{ app.id }}">
+          <div class="app-card-main">
+            <h3>{{ app.program.name }}</h3>
+            <p class="app-meta">{{ app.program.university }}{% if app.program.country %} · {{ app.program.country }}{% endif %}</p>
+            <div class="app-status-row">
+              <select class="status-select" data-app-id="{{ app.id }}">
+                <option value="not_started" {% if app.status == 'not_started' %}selected{% endif %}>Not started</option>
+                <option value="in_progress" {% if app.status == 'in_progress' %}selected{% endif %}>In progress</option>
+                <option value="submitted" {% if app.status == 'submitted' %}selected{% endif %}>Submitted</option>
+                <option value="decision" {% if app.status == 'decision' %}selected{% endif %}>Decision</option>
+              </select>
+              <span class="pill pill-status">{{ app.get_status_display }}</span>
+            </div>
+          </div>
+          <div class="app-card-actions">
+            <a href="/tabs/timeline?app={{ app.id }}" class="button button-primary">Timeline</a>
+            <a href="/tabs/documents" class="button button-secondary">Documents</a>
+          </div>
+        </article>
+        {% empty %}
+        <p class="empty-state">No applications yet. Start one from the shortlist.</p>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="callout reveal">
+  <div>
+    <p class="eyebrow">Build Note</p>
+    <h2>{{ page.callout.title }}</h2>
+  </div>
+  <p>{{ page.callout.text }}</p>
+</section>
+
+<script>
+document.querySelectorAll('.sub-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    const target = tab.dataset.tab;
+    document.querySelectorAll('.sub-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.sub-pane').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('pane-' + target).classList.add('active');
+  });
+});
+
+document.getElementById('form-add-shortlist')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const sel = e.target.querySelector('select[name="program_id"]');
+  const programId = parseInt(sel.value, 10);
+  if (!programId) return;
+  try {
+    const r = await fetch('/api/shortlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ program_id: programId })
+    });
+    if (r.ok) location.reload();
+    else alert((await r.json()).message || 'Failed');
+  } catch (err) { alert('Network error'); }
+});
+
+document.querySelectorAll('.btn-start-app').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const programId = btn.dataset.programId;
+    try {
+      const r = await fetch('/api/applications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ program_id: parseInt(programId, 10) })
+      });
+      if (r.ok) location.reload();
+      else alert((await r.json()).message || 'Failed');
+    } catch (err) { alert('Network error'); }
+  });
+});
+
+document.querySelectorAll('.btn-remove').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const programId = btn.dataset.programId;
+    if (!confirm('Remove from shortlist?')) return;
+    try {
+      const r = await fetch(`/api/shortlist/${programId}`, { method: 'DELETE' });
+      if (r.ok) location.reload();
+      else alert((await r.json()).message || 'Failed');
+    } catch (err) {}
+  });
+});
+
+document.querySelectorAll('.status-select').forEach(el => {
+  el.addEventListener('change', async () => {
+    const appId = el.dataset.appId;
+    const status = el.value;
+    try {
+      const r = await fetch(`/api/applications/${appId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      if (r.ok) location.reload();
+      else alert((await r.json()).message || 'Failed');
+    } catch (err) {}
+  });
+});
+</script>
+{% endblock %}
