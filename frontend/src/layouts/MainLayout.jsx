@@ -20,7 +20,7 @@ export default function MainLayout({ routes }) {
           <span className="brand-mark">AT</span>
           <div>
             <p className="brand-name">Atlas</p>
-            <p className="brand-tagline">React frontend base for study-abroad planning</p>
+            <p className="brand-tagline">React + FastAPI study-abroad planning workspace</p>
           </div>
         </div>
 

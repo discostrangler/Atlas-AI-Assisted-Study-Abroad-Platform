@@ -66,6 +66,19 @@ Or use the run script (kills any process on ports 8000–8002 first):
 
 5. Open `http://127.0.0.1:8000`
 
+## AI planning setup
+
+The planning workflow uses the Gemini API for structured plan generation.
+
+1. Set environment variables:
+
+```bash
+export GEMINI_API_KEY=your_api_key_here
+export GEMINI_MODEL=gemini-2.5-flash
+```
+
+2. Restart the FastAPI server after changing the variables.
+
 ## Azure deployment
 
 This project is compatible with **Azure App Service** for Linux.

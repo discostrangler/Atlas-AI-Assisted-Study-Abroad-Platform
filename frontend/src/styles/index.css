@@ -242,6 +242,7 @@ a {
   color: #fff;
   font-weight: 600;
   border: 1px solid transparent;
+  cursor: pointer;
 }
 
 .button-secondary {
@@ -275,6 +276,317 @@ a {
   color: var(--text-muted);
 }
 
+.planner-profile,
+.planner-panel,
+.planner-banner {
+  margin-top: 1.25rem;
+  padding: 1.5rem;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  box-shadow: var(--shadow);
+}
+
+.planner-profile {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+  align-items: flex-start;
+}
+
+.planner-profile h2,
+.planner-panel h2,
+.planner-panel h3,
+.planner-panel h4,
+.planner-empty h3 {
+  margin: 0;
+}
+
+.planner-label {
+  margin: 0 0 0.35rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.planner-muted {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.45rem 0.8rem;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--brand-solid), var(--accent));
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.pill-muted {
+  background: var(--button-secondary-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+}
+
+.pill-alert {
+  background: rgba(245, 158, 11, 0.16);
+  color: #92400e;
+}
+
+.planner-banner-error {
+  border-color: rgba(220, 38, 38, 0.24);
+  color: #7f1d1d;
+  background: rgba(254, 242, 242, 0.95);
+}
+
+:root[data-theme="dark"] .planner-banner-error {
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.22);
+}
+
+.planner-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.planner-panel-wide {
+  grid-column: 1 / -1;
+}
+
+.planner-panel-header,
+.planner-subheader,
+.plan-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.planner-meta,
+.planner-actions,
+.deadline-meta,
+.requirement-meta,
+.timeline-date {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  align-items: flex-end;
+}
+
+.application-switcher,
+.requirements-list,
+.deadline-list,
+.timeline-list,
+.reason-list {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.application-card,
+.pace-option {
+  width: 100%;
+  padding: 1rem;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.application-card.active,
+.pace-option.active {
+  border-color: transparent;
+  background: linear-gradient(135deg, rgba(109, 40, 217, 0.18), rgba(147, 51, 234, 0.18));
+}
+
+.application-title,
+.deadline-title {
+  margin: 0 0 0.35rem;
+  font-weight: 700;
+}
+
+.planner-source {
+  font-weight: 700;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+
+.stat-card,
+.reason-card {
+  padding: 1rem;
+  border-radius: 22px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+}
+
+.stat-value {
+  display: block;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.stat-label {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--text-muted);
+}
+
+.planner-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.requirement-row,
+.deadline-item,
+.timeline-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem;
+  border-radius: 22px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+}
+
+.requirement-heading {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.requirement-copy p,
+.timeline-copy p,
+.reason-card p,
+.planner-empty p {
+  margin: 0.45rem 0 0;
+  color: var(--text-muted);
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-transform: capitalize;
+  border: 1px solid transparent;
+}
+
+.status-chip[data-tone="completed"] {
+  background: rgba(22, 163, 74, 0.14);
+  color: #166534;
+}
+
+.status-chip[data-tone="in_progress"],
+.status-chip[data-tone="upcoming"] {
+  background: rgba(14, 116, 144, 0.14);
+  color: #155e75;
+}
+
+.status-chip[data-tone="not_started"],
+.status-chip[data-tone="scheduled"] {
+  background: rgba(109, 40, 217, 0.12);
+  color: var(--brand-strong);
+}
+
+.status-chip[data-tone="urgent"] {
+  background: rgba(245, 158, 11, 0.16);
+  color: #92400e;
+}
+
+.status-chip[data-tone="overdue"] {
+  background: rgba(220, 38, 38, 0.15);
+  color: #991b1b;
+}
+
+:root[data-theme="dark"] .status-chip[data-tone="completed"] {
+  color: #bbf7d0;
+}
+
+:root[data-theme="dark"] .status-chip[data-tone="in_progress"],
+:root[data-theme="dark"] .status-chip[data-tone="upcoming"] {
+  color: #a5f3fc;
+}
+
+:root[data-theme="dark"] .status-chip[data-tone="not_started"],
+:root[data-theme="dark"] .status-chip[data-tone="scheduled"] {
+  color: #e9d5ff;
+}
+
+:root[data-theme="dark"] .status-chip[data-tone="urgent"] {
+  color: #fde68a;
+}
+
+:root[data-theme="dark"] .status-chip[data-tone="overdue"] {
+  color: #fecaca;
+}
+
+.pace-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+
+.pace-option {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.pace-option span {
+  color: var(--text-muted);
+}
+
+.plan-output {
+  margin-top: 1.25rem;
+}
+
+.planner-plan-meta {
+  margin-top: 0.5rem;
+}
+
+.reason-card-muted {
+  border-style: dashed;
+}
+
+.reason-card-risk {
+  border-color: rgba(220, 38, 38, 0.24);
+}
+
+.planner-empty {
+  margin-top: 1.25rem;
+  padding: 1.5rem;
+  border-radius: 22px;
+  background: var(--bg-secondary);
+  border: 1px dashed var(--border);
+}
+
+.timeline-copy h4 {
+  margin: 0;
+}
+
 @media (max-width: 760px) {
   .app-shell {
     width: min(100% - 1rem, 100%);
@@ -294,5 +606,30 @@ a {
 
   .page-hero {
     padding: 1.5rem;
+  }
+
+  .planner-profile,
+  .planner-panel-header,
+  .planner-subheader,
+  .plan-summary,
+  .requirement-row,
+  .deadline-item,
+  .timeline-item {
+    flex-direction: column;
+  }
+
+  .planner-grid,
+  .planner-columns,
+  .stats-grid,
+  .pace-picker {
+    grid-template-columns: 1fr;
+  }
+
+  .planner-meta,
+  .planner-actions,
+  .deadline-meta,
+  .requirement-meta,
+  .timeline-date {
+    align-items: flex-start;
   }
 }

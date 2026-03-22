@@ -3,10 +3,21 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+
+from app.planning_service import (
+    PlanningConfigError,
+    PlanningGenerationError,
+    build_planning_overview,
+    export_plan_ical,
+    generate_personalized_plan,
+)
 
 from app.core.config import settings
 from app.core.exceptions import AppError, NotFoundError
@@ -14,6 +25,7 @@ from app.core.logging import get_logger, setup_logging
 from app.db import init_db
 
 BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR.parent / ".env")
 
 APP_NAME = settings.app_name
 APP_TAGLINE = "Intelligent Study-Abroad Planning & Tracking Platform"
@@ -541,6 +553,14 @@ def build_nav() -> list[dict]:
     return nav
 
 
+app = FastAPI(title=APP_NAME)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:5174", "http://localhost:5174"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logging("DEBUG" if settings.debug else "INFO")
@@ -569,6 +589,11 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 from app.routers import track
 
 app.include_router(track.router)
+
+
+class PlanningRequest(BaseModel):
+    application_id: str
+    pace: str = "balanced"
 
 
 def render_page(request: Request, slug: str) -> HTMLResponse:
@@ -603,3 +628,39 @@ async def tab_page(request: Request, slug: str) -> HTMLResponse:
 @app.get("/healthz")
 async def healthcheck() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/planning/overview")
+async def planning_overview() -> dict:
+    return build_planning_overview()
+
+
+@app.post("/api/planning/generate")
+async def generate_plan(payload: PlanningRequest) -> dict:
+    try:
+        return generate_personalized_plan(payload.application_id, payload.pace)
+    except PlanningConfigError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except PlanningGenerationError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=f"Planning resource not found: {error.args[0]}") from error
+
+
+@app.get("/api/planning/export.ics")
+async def export_plan(application_id: str, pace: str = "balanced") -> Response:
+    try:
+        ical_payload = export_plan_ical(application_id, pace)
+    except PlanningConfigError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except PlanningGenerationError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=f"Planning resource not found: {error.args[0]}") from error
+
+    filename = f"{application_id}-{pace}-plan.ics"
+    return Response(
+        content=ical_payload,
+        media_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
