@@ -4,10 +4,10 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
-
+*.db
 node_modules/
 dist/
 .vite/
 frontend/node_modules/
 frontend/dist/
-.env
+uploads/

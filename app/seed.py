@@ -34,7 +34,7 @@ async def seed_async() -> None:
             return
 
         # Create demo user
-        user = User(email="demo@atlas.edu", display_name="Demo Student", role="student")
+        user = User(email="demo@atlas.edu", full_name="Demo Student", display_name="Demo Student", role="student")
         session.add(user)
         await session.flush()
 
