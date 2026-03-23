@@ -56,7 +56,17 @@ export default function App() {
 
   const routes = [
     { path: "/", label: "Overview", element: <DashboardPage /> },
-    { path: "/applications", label: "Applications", element: <ApplicationsPage /> },
+    {
+      path: "/applications",
+      label: "Applications",
+      element: (
+        <ApplicationsPage
+          shortlistedPrograms={shortlistedPrograms}
+          availableToAdd={mockPrograms.filter((p) => !shortlistedIds.includes(p.id))}
+          onToggleShortlist={toggleShortlist}
+        />
+      ),
+    },
     { path: "/profile", label: "Profile", element: <ProfilePage /> },
     {
       path: "/discovery",
