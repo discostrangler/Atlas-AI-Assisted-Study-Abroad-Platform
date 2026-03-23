@@ -1,35 +1,32 @@
 # Atlas Abroad Base App
 
-This repository contains a base web app shell for the **Intelligent Study-Abroad Planning & Tracking Platform** described in the project proposal and sprint documents.
+This repository contains the **Intelligent Study-Abroad Planning & Tracking Platform** described in the project proposal and sprint documents.
 
 ## Chosen stack
 
-- `Django` for the Python backend (REST API)
-- `React` + Vite for the frontend
 - `SQLite` for local development (PostgreSQL for production)
 - AI planning via Gemini API
+- `Django` for the Python backend in the dedicated `backend/` folder
+- `React` and `Vite` for the frontend in `frontend/`
+- `Django templates` for server-rendered tracking pages and utility pages
+- `Gemini` for AI-backed planning generation
+- `gunicorn` for deployment
 
-This is a deliberate base version:
+Current implementation:
 
 - It looks like a product, not a wireframe.
-- It includes tabs for all major documented features.
-- It does **not** implement business logic, authentication, AI behavior, or persistence yet.
+- It includes a dedicated Django backend in `backend/` and a separate React frontend in `frontend/`.
+- It implements study-abroad tracking flows, planning APIs, and local SQLite-backed demo data.
+- It still uses demo data and a demo user instead of real authentication and production persistence.
 
-## Feature tabs included
+## Feature areas included
 
 - Overview
-- Profile / access control
-- Program discovery
-- AI-assisted shortlist
-- Program comparison
+- Discovery
 - Applications
 - Timeline
 - Documents
 - Planning
-- Alerts
-- Offers
-- Recruiter workspace
-- Admin console
 
 ## Run locally
 
@@ -40,19 +37,23 @@ This is a deliberate base version:
 pip install -r requirements.txt
 ```
 
-If you want to run in-process route tests with FastAPI's `TestClient`, also install:
+3. Apply Django migrations:
 
 ```bash
-pip install -r requirements-dev.txt
+python backend/manage.py migrate
 ```
 
-3. Seed the database (first run):
+4. Start the Django backend:
 
 ```bash
 python manage.py seed
 ```
 
 4. Start the backend:
+python backend/manage.py runserver 127.0.0.1:8000
+```
+
+Or use the run script:
 
 ```bash
 ./scripts/run.sh
@@ -71,6 +72,21 @@ cd frontend && npm install && npm run dev
 ```
 
 6. Open `http://127.0.0.1:5173` (frontend proxies `/api` to backend on port 8000)
+5. Start the React frontend:
+
+```bash
+cd frontend
+npm run dev
+```
+
+6. Open `http://127.0.0.1:5173`
+
+Useful local URLs:
+
+- Frontend: `http://127.0.0.1:5173`
+- Planning page: `http://127.0.0.1:5173/planning`
+- Django health check: `http://127.0.0.1:8000/healthz`
+- Django tracking pages: `http://127.0.0.1:8000/tabs/applications`
 
 ## AI planning setup
 
@@ -83,7 +99,7 @@ export GEMINI_API_KEY=your_api_key_here
 export GEMINI_MODEL=gemini-2.5-flash
 ```
 
-2. Restart the FastAPI server after changing the variables.
+2. Restart the Django backend after changing the variables.
 
 ## Azure deployment
 
@@ -93,15 +109,16 @@ Recommended startup command:
 
 ```bash
 gunicorn backend.wsgi:application
+gunicorn config.wsgi --chdir backend
 ```
 
 Recommended next backend additions:
 
 - PostgreSQL for persistent storage
-- Azure Blob Storage for documents
-- Azure OpenAI for planning and recommendation features
-- Azure App Service authentication or your chosen identity provider
+- Object storage for uploaded documents
+- Real authentication and per-user records
+- Planning inputs sourced from stored applications instead of seeded fixtures
 
 ## Current scope
 
-The UI is intentionally static. Each page is a placeholder module that maps to the sprint backlog so the team can implement features incrementally without redesigning the app shell.
+The Django backend and React frontend now run as separate app surfaces. Tracking pages are server-rendered in Django, while the planning workflow lives in React and talks to Django-served `/api/planning/*` endpoints.

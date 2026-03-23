@@ -145,7 +145,7 @@ export default function PlanningPage() {
 
       {plannerBackend && !plannerBackend.configured ? (
         <section className="planner-banner">
-          Set `GEMINI_API_KEY` and restart the FastAPI server to enable real AI plan generation. Current target model is{" "}
+          Set `GEMINI_API_KEY` and restart the Django server to enable real AI plan generation. Current target model is{" "}
           <strong>{plannerBackend.model}</strong>.
         </section>
       ) : null}

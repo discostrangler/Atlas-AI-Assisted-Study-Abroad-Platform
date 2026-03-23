@@ -8,7 +8,7 @@ const cards = [
   },
   {
     title: "Backend-ready structure",
-    text: "This app now targets a FastAPI backend with API endpoints that can grow into real planning and tracking flows.",
+    text: "This app now targets a Django backend with planning APIs and tracking flows split into dedicated backend modules.",
   },
   {
     title: "Feature-based growth",
@@ -20,9 +20,13 @@ export default function DashboardPage() {
   return (
     <>
       <PageHero
-        eyebrow="Frontend Workspace"
-        title="A React client for the Atlas planning flow"
-        summary="Use this frontend with the FastAPI backend to build study-abroad planning, requirement tracking, and deadline-aware application workflows."
+        eyebrow="Frontend Base"
+        title={
+          <>
+            A React shell for <span className="atlas-wordmark bungee-regular">Atlas</span>
+          </>
+        }
+        summary="Use this frontend with the Django backend to build study-abroad planning, requirement tracking, discovery, and deadline-aware application workflows."
         actions={[
           { label: "Explore discovery", href: "/discovery", variant: "button" },
           { label: "Open planning", href: "/planning", variant: "button button-secondary" },
