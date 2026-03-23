@@ -1,4 +1,5 @@
 """Document versioning and application mapping service."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -142,6 +143,36 @@ async def map_document_to_application(
     await session.flush()
     await session.refresh(mapping)
     return mapping
+
+
+async def delete_document_version(
+    session: AsyncSession, document_id: int, version_id: int, user_id: int
+) -> bool:
+    """Delete a specific version of a document. Cannot delete the last version."""
+    result = await session.execute(
+        select(Document)
+        .options(selectinload(Document.versions))
+        .where(Document.id == document_id, Document.user_id == user_id)
+    )
+    doc = result.scalar_one_or_none()
+    if not doc:
+        return False
+    versions = doc.versions or []
+    if len(versions) <= 1:
+        return False  # Cannot delete the last version
+    target = next((v for v in versions if v.id == version_id), None)
+    if not target:
+        return False
+    # Clear any ApplicationDocument references to this version
+    mappings_result = await session.execute(
+        select(ApplicationDocument).where(
+            ApplicationDocument.document_version_id == version_id
+        )
+    )
+    for m in mappings_result.scalars().all():
+        m.document_version_id = None
+    await session.delete(target)
+    return True
 
 
 async def unmap_document_from_application(

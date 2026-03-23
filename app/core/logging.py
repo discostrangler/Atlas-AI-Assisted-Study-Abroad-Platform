@@ -1,4 +1,5 @@
 """Structured logging configuration."""
+
 from __future__ import annotations
 
 import logging
@@ -10,7 +11,11 @@ from app.core.config import settings
 
 def setup_logging(level: str | int = "INFO") -> None:
     """Configure application logging."""
-    log_level = getattr(logging, level.upper(), logging.INFO) if isinstance(level, str) else level
+    log_level = (
+        getattr(logging, level.upper(), logging.INFO)
+        if isinstance(level, str)
+        else level
+    )
 
     logging.basicConfig(
         level=log_level,
@@ -43,5 +48,10 @@ def log_request(
         path,
         status_code,
         duration_ms,
-        extra={**extra, "http_method": method, "http_path": path, "http_status": status_code},
+        extra={
+            **extra,
+            "http_method": method,
+            "http_path": path,
+            "http_status": status_code,
+        },
     )

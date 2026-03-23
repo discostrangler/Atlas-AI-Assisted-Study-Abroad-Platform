@@ -4,10 +4,10 @@ This repository contains a base web app shell for the **Intelligent Study-Abroad
 
 ## Chosen stack
 
-- `FastAPI` for the Python backend
-- `Jinja2` templates for the initial UI shell
-- Custom `CSS` and small vanilla `JavaScript` for styling and responsive navigation
-- Azure App Service friendly deployment via `gunicorn` + `uvicorn`
+- `Django` for the Python backend (REST API)
+- `React` + Vite for the frontend
+- `SQLite` for local development (PostgreSQL for production)
+- AI planning via Gemini API
 
 This is a deliberate base version:
 
@@ -49,22 +49,28 @@ pip install -r requirements-dev.txt
 3. Seed the database (first run):
 
 ```bash
-python -m app.seed
+python manage.py seed
 ```
 
-4. Start the app:
-
-```bash
-uvicorn app.main:app --reload
-```
-
-Or use the run script (kills any process on ports 8000–8002 first):
+4. Start the backend:
 
 ```bash
 ./scripts/run.sh
 ```
 
-5. Open `http://127.0.0.1:8000`
+Or manually:
+
+```bash
+python manage.py runserver 127.0.0.1:8000
+```
+
+5. Start the frontend (in another terminal):
+
+```bash
+cd frontend && npm install && npm run dev
+```
+
+6. Open `http://127.0.0.1:5173` (frontend proxies `/api` to backend on port 8000)
 
 ## AI planning setup
 
@@ -86,7 +92,7 @@ This project is compatible with **Azure App Service** for Linux.
 Recommended startup command:
 
 ```bash
-gunicorn -k uvicorn.workers.UvicornWorker app.main:app
+gunicorn backend.wsgi:application
 ```
 
 Recommended next backend additions:

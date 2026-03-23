@@ -1,4 +1,5 @@
 """Business logic services."""
+
 from app.services.onboarding_service import (
     create_recruiter_onboarding,
     create_student_onboarding,

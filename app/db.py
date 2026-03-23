@@ -1,4 +1,5 @@
 """Database setup and session management."""
+
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
@@ -29,6 +30,7 @@ async_session_maker = async_sessionmaker(
 
 class Base(DeclarativeBase):
     """Base class for all SQLAlchemy models."""
+
     pass
 
 

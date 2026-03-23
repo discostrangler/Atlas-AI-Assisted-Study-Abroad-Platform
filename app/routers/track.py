@@ -1,4 +1,5 @@
 """Routes for Track Application: applications, timeline, documents."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -37,6 +38,7 @@ from app.services.application_service import (
 from app.services.document_service import (
     add_document_version,
     create_document,
+    delete_document_version,
     get_application_documents,
     get_document_with_versions,
     list_documents,
@@ -50,6 +52,7 @@ UPLOAD_DIR = settings.upload_dir
 
 
 # ---- Page routes (server-rendered) ----
+
 
 @router.get("/tabs/shortlist")
 async def shortlist_redirect():
@@ -190,6 +193,142 @@ async def application_documents_fragment(
 
 # ---- API routes (JSON) ----
 
+
+@router.get("/api/timeline/overview")
+async def api_timeline_overview(
+    app: int | None = None,
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """JSON overview for React Timeline page: applications list and optionally selected app with milestones/tasks."""
+    applications = await list_applications(session, user_id)
+    apps_json = [
+        {
+            "id": a.id,
+            "status": a.status.value,
+            "program": {
+                "id": a.program.id,
+                "name": a.program.name,
+                "university": a.program.university,
+                "country": a.program.country,
+            },
+        }
+        for a in applications
+    ]
+    selected = None
+    if app:
+        sel = await get_application(session, app, user_id)
+        if sel:
+            selected = {
+                "id": sel.id,
+                "status": sel.status.value,
+                "program": {
+                    "id": sel.program.id,
+                    "name": sel.program.name,
+                    "university": sel.program.university,
+                    "country": sel.program.country,
+                },
+                "milestones": [
+                    {
+                        "id": m.id,
+                        "name": m.name,
+                        "status": m.status.value,
+                        "tasks": [
+                            {"id": t.id, "name": t.name, "completed": t.completed}
+                            for t in sorted(m.tasks, key=lambda x: x.order)
+                        ],
+                    }
+                    for m in sorted(sel.milestones, key=lambda x: x.order)
+                ],
+            }
+    return {"applications": apps_json, "selected_application": selected}
+
+
+@router.get("/api/applications/{app_id}/documents")
+async def api_application_documents(
+    app_id: int,
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """Documents for a specific application. Each application has its own documents."""
+    app = await get_application(session, app_id, user_id)
+    if not app:
+        raise NotFoundError("Application", app_id)
+    mappings = await get_application_documents(session, app_id, user_id)
+    docs_json = []
+    for m in mappings:
+        doc = m.document
+        if not doc:
+            continue
+        versions = sorted(
+            [
+                {
+                    "id": v.id,
+                    "version_number": v.version_number,
+                    "file_name": v.file_name,
+                    "file_size": v.file_size,
+                    "created_at": v.created_at.isoformat() if v.created_at else None,
+                }
+                for v in (doc.versions or [])
+            ],
+            key=lambda x: x["version_number"],
+            reverse=True,
+        )
+        docs_json.append(
+            {
+                "id": doc.id,
+                "mapping_id": m.id,
+                "doc_type": doc.doc_type,
+                "label": doc.label,
+                "requirement_type": m.requirement_type or None,
+                "versions": versions,
+            }
+        )
+    return {
+        "application": {
+            "id": app.id,
+            "program": {"name": app.program.name, "university": app.program.university},
+        },
+        "documents": docs_json,
+    }
+
+
+@router.post("/api/applications/{app_id}/documents/upload")
+async def api_upload_document_to_application(
+    app_id: int,
+    doc_type: str = Form(...),
+    file: UploadFile = ...,
+    requirement_type: str | None = Form(None),
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """Create a document and map it to this application in one step."""
+    app = await get_application(session, app_id, user_id)
+    if not app:
+        raise NotFoundError("Application", app_id)
+    safe_type = doc_type.lower().strip() or "other"
+    safe_name = file.filename or "upload"
+    path = UPLOAD_DIR / f"{user_id}_{safe_type}_{safe_name}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = await file.read()
+    path.write_bytes(content)
+    doc = await create_document(
+        session,
+        user_id,
+        safe_type,
+        str(path),
+        file.filename,
+        len(content),
+        None,
+    )
+    m = await map_document_to_application(
+        session, app_id, doc.id, user_id, requirement_type or None
+    )
+    if not m:
+        raise ValidationError("Failed to map document to application")
+    return {"id": doc.id, "mapping_id": m.id, "doc_type": doc.doc_type}
+
+
 @router.get("/api/applications/overview")
 async def api_applications_overview(
     session: AsyncSession = Depends(get_db),
@@ -201,11 +340,21 @@ async def api_applications_overview(
     applications = await list_applications(session, user_id)
     return {
         "shortlisted": [
-            {"id": p.id, "name": p.name, "university": p.university, "country": p.country}
+            {
+                "id": p.id,
+                "name": p.name,
+                "university": p.university,
+                "country": p.country,
+            }
             for p in shortlisted
         ],
         "available_to_add": [
-            {"id": p.id, "name": p.name, "university": p.university, "country": p.country}
+            {
+                "id": p.id,
+                "name": p.name,
+                "university": p.university,
+                "country": p.country,
+            }
             for p in available_to_add
         ],
         "applications": [
@@ -347,6 +496,20 @@ async def api_add_version(
         session, doc_id, user_id, str(path), file.filename, len(content), notes
     )
     return {"id": v.id, "version_number": v.version_number}
+
+
+@router.delete("/api/documents/{doc_id}/versions/{version_id}")
+async def api_delete_version(
+    doc_id: int,
+    version_id: int,
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """Delete a specific version. Cannot delete the last version."""
+    ok = await delete_document_version(session, doc_id, version_id, user_id)
+    if not ok:
+        raise ValidationError("Version not found or cannot delete the last version")
+    return {"ok": True}
 
 
 @router.post("/api/applications/{app_id}/documents")

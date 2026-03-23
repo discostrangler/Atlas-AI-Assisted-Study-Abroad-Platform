@@ -52,7 +52,9 @@ CATEGORY_PRIORITY = {
     "Submission": 1,
 }
 
-PLANNING_CATEGORIES = tuple(sorted({*CATEGORY_LEAD_DAYS.keys(), "Planning", "Submission"}))
+PLANNING_CATEGORIES = tuple(
+    sorted({*CATEGORY_LEAD_DAYS.keys(), "Planning", "Submission"})
+)
 PLAN_CACHE: dict[tuple[str, str], dict] = {}
 
 
@@ -66,8 +68,18 @@ class PlanningGenerationError(RuntimeError):
 
 class AIPlanItemModel(BaseModel):
     title: str = Field(min_length=6, max_length=120)
-    category: Literal["Planning", "Recommendation", "Writing", "Testing", "Academic", "Application", "Submission"]
-    planned_date: str = Field(description="Planned start or completion date in ISO format YYYY-MM-DD")
+    category: Literal[
+        "Planning",
+        "Recommendation",
+        "Writing",
+        "Testing",
+        "Academic",
+        "Application",
+        "Submission",
+    ]
+    planned_date: str = Field(
+        description="Planned start or completion date in ISO format YYYY-MM-DD"
+    )
     related_requirement_ids: list[str] = Field(default_factory=list)
     dependency_ids: list[str] = Field(default_factory=list)
     note: str = Field(min_length=20, max_length=500)
@@ -141,7 +153,8 @@ def _serialize_requirement(requirement: dict[str, str]) -> dict[str, str | int |
         "deadline_badge": _deadline_badge(deadline),
         "days_until_deadline": (deadline - _today()).days,
         "priority_score": priority,
-        "external_dependency": requirement["category"] in {"Recommendation", "Academic", "Testing"},
+        "external_dependency": requirement["category"]
+        in {"Recommendation", "Academic", "Testing"},
     }
 
 
@@ -184,7 +197,10 @@ def _build_deadline_events(application: dict) -> list[dict[str, str | int]]:
 
 
 def _serialize_application(application: dict) -> dict:
-    requirements = [_serialize_requirement(requirement) for requirement in application["requirements"]]
+    requirements = [
+        _serialize_requirement(requirement)
+        for requirement in application["requirements"]
+    ]
     deadline_events = _build_deadline_events(application)
     application_deadline = _parse_date(application["application_deadline"])
     outstanding_count = sum(1 for item in requirements if item["status"] != "completed")
@@ -214,7 +230,10 @@ def get_application_by_id(application_id: str) -> dict:
 
 
 def build_planning_overview() -> dict:
-    applications = [_serialize_application(application) for application in get_available_applications()]
+    applications = [
+        _serialize_application(application)
+        for application in get_available_applications()
+    ]
     return {
         "student_profile": deepcopy(STUDENT_PROFILE),
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -251,10 +270,19 @@ def _task_note(requirement: dict) -> str:
 def _build_requirement_signal(requirement: dict, pace: str) -> dict:
     pace_profile = PACE_PROFILES[pace]
     deadline = _parse_date(requirement["deadline"])
-    lead_days = CATEGORY_LEAD_DAYS.get(requirement["category"], 10) + pace_profile["buffer_days"]
+    lead_days = (
+        CATEGORY_LEAD_DAYS.get(requirement["category"], 10)
+        + pace_profile["buffer_days"]
+    )
     recommended_start = max(_today(), deadline - timedelta(days=lead_days))
-    urgency_score = max(1, 30 - (deadline - _today()).days) + CATEGORY_PRIORITY.get(requirement["category"], 1) * 4
-    blocker_risk = requirement["category"] in {"Recommendation", "Academic", "Testing"} and requirement["status"] != "completed"
+    urgency_score = (
+        max(1, 30 - (deadline - _today()).days)
+        + CATEGORY_PRIORITY.get(requirement["category"], 1) * 4
+    )
+    blocker_risk = (
+        requirement["category"] in {"Recommendation", "Academic", "Testing"}
+        and requirement["status"] != "completed"
+    )
     return {
         "requirement_id": requirement["id"],
         "label": requirement["label"],
@@ -267,7 +295,8 @@ def _build_requirement_signal(requirement: dict, pace: str) -> dict:
         "days_until_deadline": (deadline - _today()).days,
         "urgency_score": urgency_score,
         "blocker_risk": blocker_risk,
-        "external_dependency": requirement["category"] in {"Recommendation", "Academic", "Testing"},
+        "external_dependency": requirement["category"]
+        in {"Recommendation", "Academic", "Testing"},
         "dependency_reason": (
             "Depends on third-party or institutional turnaround."
             if requirement["category"] in {"Recommendation", "Academic", "Testing"}
@@ -281,9 +310,13 @@ def _build_planner_context(application: dict, pace: str) -> dict:
     pace_profile = PACE_PROFILES[pace]
     application_deadline = _parse_date(application["application_deadline"])
     requirement_signals = [
-        _build_requirement_signal(requirement, pace) for requirement in application["requirements"] if requirement["status"] != "completed"
+        _build_requirement_signal(requirement, pace)
+        for requirement in application["requirements"]
+        if requirement["status"] != "completed"
     ]
-    requirement_signals.sort(key=lambda item: (-item["urgency_score"], item["deadline"]))
+    requirement_signals.sort(
+        key=lambda item: (-item["urgency_score"], item["deadline"])
+    )
 
     return {
         "student_profile": deepcopy(STUDENT_PROFILE),
@@ -298,9 +331,16 @@ def _build_planner_context(application: dict, pace: str) -> dict:
         "derived_signals": {
             "days_until_application_deadline": (application_deadline - _today()).days,
             "overdue_requirement_count": len(
-                [item for item in serialized_application["requirements"] if item["deadline_state"] == "overdue" and item["status"] != "completed"]
+                [
+                    item
+                    for item in serialized_application["requirements"]
+                    if item["deadline_state"] == "overdue"
+                    and item["status"] != "completed"
+                ]
             ),
-            "external_dependency_count": len([item for item in requirement_signals if item["external_dependency"]]),
+            "external_dependency_count": len(
+                [item for item in requirement_signals if item["external_dependency"]]
+            ),
             "requirement_signals": requirement_signals,
         },
         "planning_constraints": [
@@ -332,12 +372,17 @@ def _rule_based_plan_items(application: dict, pace: str) -> list[dict]:
         }
     ]
 
-    pending_requirements = [item for item in application["requirements"] if item["status"] != "completed"]
+    pending_requirements = [
+        item for item in application["requirements"] if item["status"] != "completed"
+    ]
     pending_requirements.sort(key=lambda item: item["deadline"])
 
     for requirement in pending_requirements:
         requirement_deadline = _parse_date(requirement["deadline"])
-        lead_days = CATEGORY_LEAD_DAYS.get(requirement["category"], 10) + pace_profile["buffer_days"]
+        lead_days = (
+            CATEGORY_LEAD_DAYS.get(requirement["category"], 10)
+            + pace_profile["buffer_days"]
+        )
         target_start = max(_today(), requirement_deadline - timedelta(days=lead_days))
         plan_items.append(
             {
@@ -355,7 +400,10 @@ def _rule_based_plan_items(application: dict, pace: str) -> list[dict]:
             }
         )
 
-    final_review_date = max(_today(), application_deadline - timedelta(days=pace_profile["final_review_days"]))
+    final_review_date = max(
+        _today(),
+        application_deadline - timedelta(days=pace_profile["final_review_days"]),
+    )
     plan_items.extend(
         [
             {
@@ -393,12 +441,16 @@ def _rule_based_plan_items(application: dict, pace: str) -> list[dict]:
 
 def _request_model_plan(context: dict) -> AIPlanResponseModel:
     if not _planner_ready():
-        raise PlanningConfigError("GEMINI_API_KEY is not set. Configure it before generating AI plans.")
+        raise PlanningConfigError(
+            "GEMINI_API_KEY is not set. Configure it before generating AI plans."
+        )
 
     try:
         from google import genai
     except ImportError as error:
-        raise PlanningConfigError("The google-genai package is not installed. Run pip install -r requirements.txt.") from error
+        raise PlanningConfigError(
+            "The google-genai package is not installed. Run pip install -r requirements.txt."
+        ) from error
 
     client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
@@ -433,7 +485,9 @@ def _request_model_plan(context: dict) -> AIPlanResponseModel:
             },
         )
     except Exception as error:
-        raise PlanningGenerationError(f"Gemini planning request failed: {error}") from error
+        raise PlanningGenerationError(
+            f"Gemini planning request failed: {error}"
+        ) from error
 
     response_text = getattr(response, "text", None)
     if not response_text:
@@ -442,7 +496,9 @@ def _request_model_plan(context: dict) -> AIPlanResponseModel:
     try:
         raw_payload = json.loads(response_text)
     except Exception as error:
-        raise PlanningGenerationError(f"Gemini returned invalid JSON output: {error}") from error
+        raise PlanningGenerationError(
+            f"Gemini returned invalid JSON output: {error}"
+        ) from error
 
     def trim_text(value: object, max_length: int, fallback: str) -> str:
         text = str(value).strip() if value is not None else fallback
@@ -459,18 +515,41 @@ def _request_model_plan(context: dict) -> AIPlanResponseModel:
             {
                 "title": trim_text(item.get("title"), 120, f"Planned action {index}"),
                 "category": category,
-                "planned_date": trim_text(item.get("planned_date"), 10, _today().isoformat()),
-                "related_requirement_ids": [str(req_id) for req_id in item.get("related_requirement_ids", [])[:6]],
-                "dependency_ids": [str(dep_id) for dep_id in item.get("dependency_ids", [])[:6]],
-                "note": trim_text(item.get("note"), 500, "Complete this task in line with the application deadline."),
-                "rationale": trim_text(item.get("rationale"), 280, "This item supports the overall application timeline."),
+                "planned_date": trim_text(
+                    item.get("planned_date"), 10, _today().isoformat()
+                ),
+                "related_requirement_ids": [
+                    str(req_id)
+                    for req_id in item.get("related_requirement_ids", [])[:6]
+                ],
+                "dependency_ids": [
+                    str(dep_id) for dep_id in item.get("dependency_ids", [])[:6]
+                ],
+                "note": trim_text(
+                    item.get("note"),
+                    500,
+                    "Complete this task in line with the application deadline.",
+                ),
+                "rationale": trim_text(
+                    item.get("rationale"),
+                    280,
+                    "This item supports the overall application timeline.",
+                ),
             }
         )
 
     normalized_payload = {
-        "summary": trim_text(raw_payload.get("summary"), 240, "AI-generated application plan."),
-        "reasoning": [trim_text(item, 280, "Reasoning not provided.") for item in raw_payload.get("reasoning", [])[:6]],
-        "risk_assessment": [trim_text(item, 280, "Risk not provided.") for item in raw_payload.get("risk_assessment", [])[:5]],
+        "summary": trim_text(
+            raw_payload.get("summary"), 240, "AI-generated application plan."
+        ),
+        "reasoning": [
+            trim_text(item, 280, "Reasoning not provided.")
+            for item in raw_payload.get("reasoning", [])[:6]
+        ],
+        "risk_assessment": [
+            trim_text(item, 280, "Risk not provided.")
+            for item in raw_payload.get("risk_assessment", [])[:5]
+        ],
         "plan_items": normalized_items[:16],
     }
 
@@ -485,14 +564,20 @@ def _request_model_plan(context: dict) -> AIPlanResponseModel:
     try:
         parsed = AIPlanResponseModel.model_validate(normalized_payload)
     except Exception as error:
-        raise PlanningGenerationError(f"Gemini returned invalid structured output: {error}") from error
+        raise PlanningGenerationError(
+            f"Gemini returned invalid structured output: {error}"
+        ) from error
 
     if not parsed:
-        raise PlanningGenerationError("The model did not return a structured planning result.")
+        raise PlanningGenerationError(
+            "The model did not return a structured planning result."
+        )
     return parsed
 
 
-def _normalize_dependency_ids(item: AIPlanItemModel, normalized_items: list[dict]) -> list[str]:
+def _normalize_dependency_ids(
+    item: AIPlanItemModel, normalized_items: list[dict]
+) -> list[str]:
     existing_ids = {normalized_item["id"] for normalized_item in normalized_items}
     normalized = []
     for dependency_id in item.dependency_ids:
@@ -501,7 +586,9 @@ def _normalize_dependency_ids(item: AIPlanItemModel, normalized_items: list[dict
     return normalized
 
 
-def _resolve_deadline_reference(item: AIPlanItemModel, application: dict, requirement_map: dict[str, dict]) -> tuple[str, date]:
+def _resolve_deadline_reference(
+    item: AIPlanItemModel, application: dict, requirement_map: dict[str, dict]
+) -> tuple[str, date]:
     deadline_candidates = []
     for requirement_id in item.related_requirement_ids:
         requirement = requirement_map.get(requirement_id)
@@ -510,16 +597,26 @@ def _resolve_deadline_reference(item: AIPlanItemModel, application: dict, requir
 
     if deadline_candidates:
         earliest_deadline = min(deadline_candidates)
-        return f"Related requirement due {_format_date(earliest_deadline)}", earliest_deadline
+        return (
+            f"Related requirement due {_format_date(earliest_deadline)}",
+            earliest_deadline,
+        )
 
     application_deadline = _parse_date(application["application_deadline"])
     if item.category == "Submission":
         return "University submission deadline", application_deadline
-    return f"Application deadline {_format_date(application_deadline)}", application_deadline
+    return (
+        f"Application deadline {_format_date(application_deadline)}",
+        application_deadline,
+    )
 
 
-def _normalize_model_plan(application: dict, pace: str, model_plan: AIPlanResponseModel) -> dict:
-    requirement_map = {requirement["id"]: requirement for requirement in application["requirements"]}
+def _normalize_model_plan(
+    application: dict, pace: str, model_plan: AIPlanResponseModel
+) -> dict:
+    requirement_map = {
+        requirement["id"]: requirement for requirement in application["requirements"]
+    }
     normalized_items = []
 
     for index, item in enumerate(model_plan.plan_items, start=1):
@@ -528,7 +625,9 @@ def _normalize_model_plan(application: dict, pace: str, model_plan: AIPlanRespon
         except ValueError:
             planned_date = _today()
 
-        deadline_reference, reference_deadline = _resolve_deadline_reference(item, application, requirement_map)
+        deadline_reference, reference_deadline = _resolve_deadline_reference(
+            item, application, requirement_map
+        )
         if planned_date > reference_deadline:
             planned_date = reference_deadline
         if planned_date < _today():
@@ -543,7 +642,11 @@ def _normalize_model_plan(application: dict, pace: str, model_plan: AIPlanRespon
                 "planned_date_display": _format_date(planned_date),
                 "state": _deadline_state(planned_date),
                 "deadline_reference": deadline_reference,
-                "related_requirement_ids": [item_id for item_id in item.related_requirement_ids if item_id in requirement_map],
+                "related_requirement_ids": [
+                    item_id
+                    for item_id in item.related_requirement_ids
+                    if item_id in requirement_map
+                ],
                 "dependency_ids": [],
                 "note": item.note,
                 "rationale": item.rationale,
@@ -551,17 +654,24 @@ def _normalize_model_plan(application: dict, pace: str, model_plan: AIPlanRespon
         )
 
     for index, original_item in enumerate(model_plan.plan_items):
-        normalized_items[index]["dependency_ids"] = _normalize_dependency_ids(original_item, normalized_items)
+        normalized_items[index]["dependency_ids"] = _normalize_dependency_ids(
+            original_item, normalized_items
+        )
 
     fallback_items = _rule_based_plan_items(application, pace)
     covered_requirement_ids = {
-        requirement_id for item in normalized_items for requirement_id in item["related_requirement_ids"]
+        requirement_id
+        for item in normalized_items
+        for requirement_id in item["related_requirement_ids"]
     }
 
     for fallback_item in fallback_items:
         fallback_requirement_ids = set(fallback_item.get("related_requirement_ids", []))
         is_submission_guardrail = fallback_item["category"] == "Submission"
-        if is_submission_guardrail or (fallback_requirement_ids and not fallback_requirement_ids.issubset(covered_requirement_ids)):
+        if is_submission_guardrail or (
+            fallback_requirement_ids
+            and not fallback_requirement_ids.issubset(covered_requirement_ids)
+        ):
             fallback_copy = dict(fallback_item)
             fallback_copy["id"] = f"{fallback_item['id']}-guardrail"
             normalized_items.append(fallback_copy)
@@ -577,11 +687,15 @@ def _normalize_model_plan(application: dict, pace: str, model_plan: AIPlanRespon
     }
 
 
-def _build_plan_response(application: dict, pace: str, normalized_plan: dict, cache_hit: bool) -> dict:
+def _build_plan_response(
+    application: dict, pace: str, normalized_plan: dict, cache_hit: bool
+) -> dict:
     serialized_application = _serialize_application(application)
     pace_profile = PACE_PROFILES[pace]
     overdue_requirements = [
-        item for item in serialized_application["requirements"] if item["deadline_state"] == "overdue" and item["status"] != "completed"
+        item
+        for item in serialized_application["requirements"]
+        if item["deadline_state"] == "overdue" and item["status"] != "completed"
     ]
 
     reasoning = list(normalized_plan["reasoning"])
@@ -612,7 +726,9 @@ def _build_plan_response(application: dict, pace: str, normalized_plan: dict, ca
     }
 
 
-def generate_personalized_plan(application_id: str, pace: str = "balanced", *, use_cache: bool = True) -> dict:
+def generate_personalized_plan(
+    application_id: str, pace: str = "balanced", *, use_cache: bool = True
+) -> dict:
     if pace not in PACE_PROFILES:
         raise KeyError(pace)
 

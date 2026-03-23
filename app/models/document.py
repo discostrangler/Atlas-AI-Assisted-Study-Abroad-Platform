@@ -1,4 +1,5 @@
 """Document and DocumentVersion models for version control and mapping."""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -15,9 +16,15 @@ class Document(Base):
     __tablename__ = "documents"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
-    doc_type: Mapped[str] = mapped_column(String(50), nullable=False)  # cv, sop, transcript, etc.
-    label: Mapped[str | None] = mapped_column(String(255), nullable=True)  # Optional display name
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), nullable=False, index=True
+    )
+    doc_type: Mapped[str] = mapped_column(
+        String(50), nullable=False
+    )  # cv, sop, transcript, etc.
+    label: Mapped[str | None] = mapped_column(
+        String(255), nullable=True
+    )  # Optional display name
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
@@ -40,7 +47,9 @@ class DocumentVersion(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), nullable=False)
     version_number: Mapped[int] = mapped_column(Integer, nullable=False)
-    file_path: Mapped[str] = mapped_column(String(512), nullable=False)  # Path or blob key
+    file_path: Mapped[str] = mapped_column(
+        String(512), nullable=False
+    )  # Path or blob key
     file_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     file_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)

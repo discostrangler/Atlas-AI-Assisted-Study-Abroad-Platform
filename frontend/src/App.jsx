@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import MainLayout from "./layouts/MainLayout";
 import ApplicationsPage from "./pages/ApplicationsPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -10,34 +10,37 @@ import ShortlistPage from "./pages/ShortlistPage";
 const routes = [
   { path: "/", label: "Overview", element: <DashboardPage /> },
   { path: "/applications", label: "Applications", element: <ApplicationsPage /> },
-  { path: "/timeline", label: "Timeline", external: "/timeline" },
-  { path: "/documents", label: "Documents", external: "/documents" },
   { path: "/profile", label: "Profile", element: <ProfilePage /> },
   { path: "/discovery", label: "Discovery", element: <DiscoveryPage /> },
   { path: "/shortlist", label: "Shortlist", element: <ShortlistPage /> },
   { path: "/planning", label: "Planning", element: <PlanningPage /> },
 ];
 
-const trackNav = [
-  { path: "/applications", label: "Applications", element: <ApplicationsPage /> },
-  { path: "/timeline", label: "Timeline", external: "/timeline" },
-  { path: "/documents", label: "Documents", external: "/documents" },
-];
+function TimelineRedirect() {
+  const { search } = useLocation();
+  const app = new URLSearchParams(search).get("app");
+  const params = new URLSearchParams({ tab: "timeline" });
+  if (app) params.set("app", app);
+  return <Navigate to={`/applications?${params}`} replace />;
+}
+
+function DocumentsRedirect() {
+  const { search } = useLocation();
+  const app = new URLSearchParams(search).get("app");
+  const params = new URLSearchParams({ tab: "documents" });
+  if (app) params.set("app", app);
+  return <Navigate to={`/applications?${params}`} replace />;
+}
 
 export default function App() {
   return (
     <Routes>
-      <Route
-        element={
-          <MainLayout
-            routes={routes}
-            trackRoutes={trackNav}
-          />
-        }
-      >
-        {routes.filter((r) => !r.external).map((route) => (
+      <Route element={<MainLayout routes={routes} />}>
+        {routes.map((route) => (
           <Route key={route.path} path={route.path} element={route.element} />
         ))}
+        <Route path="/timeline" element={<TimelineRedirect />} />
+        <Route path="/documents" element={<DocumentsRedirect />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

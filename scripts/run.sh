@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kill processes on common dev ports before starting uvicorn.
+# Kill processes on common dev ports before starting Django.
 
 set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,6 +16,6 @@ for port in "${PORTS[@]}"; do
   fi
 done
 
-echo "Starting uvicorn on port 8000..."
+echo "Starting Django on port 8000..."
 source .venv/bin/activate
-exec uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+exec python manage.py runserver 127.0.0.1:8000

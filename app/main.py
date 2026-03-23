@@ -43,7 +43,11 @@ PAGES: dict[str, dict] = {
             "Every major module has a visible tab, placeholder states, and room for backend "
             "logic, persistence, and AI workflows later."
         ),
-        "badges": ["Azure-ready Python backend", "No business logic implemented", "UI shell only"],
+        "badges": [
+            "Azure-ready Python backend",
+            "No business logic implemented",
+            "UI shell only",
+        ],
         "metrics": [
             {"value": "12", "label": "placeholder modules"},
             {"value": "3", "label": "supported user roles"},
@@ -559,6 +563,7 @@ def build_nav() -> list[dict]:
 async def lifespan(app: FastAPI):
     setup_logging("DEBUG" if settings.debug else "INFO")
     import app.models  # noqa: F401 - ensure tables are registered
+
     await init_db()
     logger.info("Application startup complete")
     yield
@@ -576,7 +581,12 @@ def _app_error_handler(request: Request, exc: AppError) -> JSONResponse:
 app = FastAPI(title=APP_NAME, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:5174", "http://localhost:5174"],
+    allow_origins=[
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "http://127.0.0.1:5174",
+        "http://localhost:5174",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -647,7 +657,9 @@ async def generate_plan(payload: PlanningRequest) -> dict:
     except PlanningGenerationError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     except KeyError as error:
-        raise HTTPException(status_code=404, detail=f"Planning resource not found: {error.args[0]}") from error
+        raise HTTPException(
+            status_code=404, detail=f"Planning resource not found: {error.args[0]}"
+        ) from error
 
 
 @app.get("/api/planning/export.ics")
@@ -659,7 +671,9 @@ async def export_plan(application_id: str, pace: str = "balanced") -> Response:
     except PlanningGenerationError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     except KeyError as error:
-        raise HTTPException(status_code=404, detail=f"Planning resource not found: {error.args[0]}") from error
+        raise HTTPException(
+            status_code=404, detail=f"Planning resource not found: {error.args[0]}"
+        ) from error
 
     filename = f"{application_id}-{pace}-plan.ics"
     return Response(

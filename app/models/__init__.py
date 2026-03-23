@@ -1,4 +1,5 @@
 """SQLAlchemy models for Atlas Abroad."""
+
 from __future__ import annotations
 
 from app.models.application import Application, ApplicationDocument
