@@ -5,6 +5,7 @@ from . import views
 
 urlpatterns = [
     path("applications/overview", views.api_applications_overview),
+    path("applications/<int:app_id>", views.api_application_detail),
     path("shortlist", views.api_add_shortlist),
     path("shortlist/<int:program_id>", views.api_remove_shortlist),
     path("applications", views.api_create_application),

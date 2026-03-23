@@ -1,6 +1,6 @@
 """API views for Track Application. Matches FastAPI endpoints for frontend compatibility."""
 import os
-from datetime import datetime
+from datetime import datetime, date, timedelta
 from pathlib import Path
 
 from django.conf import settings
@@ -47,6 +47,16 @@ def _compute_milestone_status(milestone):
     if completed >= len(tasks):
         return Milestone.Status.COMPLETED
     return Milestone.Status.IN_PROGRESS
+
+
+def _due_date_info(due_value):
+    """Return (due_date_iso, due_date_display, days_remaining) or (None, None, None)."""
+    if due_value is None:
+        return None, None, None
+    d = due_value.date() if hasattr(due_value, "date") else due_value
+    today = date.today()
+    days = (d - today).days
+    return d.isoformat(), d.strftime("%b %d, %Y"), days
 
 
 # --- Applications overview ---
@@ -117,19 +127,69 @@ def api_create_application(request):
         return _err("program_id required", 400)
     if Application.objects.filter(user_id=user_id, program_id=program_id).exists():
         return _err("Application for this program already exists", 400)
+    base = datetime.utcnow()
+    offsets = [14, 28, 42, 56]  # days from now for each milestone
     with transaction.atomic():
         app = Application.objects.create(user_id=user_id, program_id=program_id)
-        for name, order in [("Requirements", 0), ("Preparation", 1), ("Submission", 2), ("Decision", 3)]:
+        for idx, (name, order) in enumerate([("Requirements", 0), ("Preparation", 1), ("Submission", 2), ("Decision", 3)]):
             tasks_map = {
                 "Requirements": ["Gather transcripts", "Request recommendations", "Prepare CV"],
                 "Preparation": ["Draft personal statement", "Tailor documents per program"],
                 "Submission": ["Submit application", "Pay fees", "Send documents"],
                 "Decision": ["Track decision", "Accept/decline offer"],
             }
-            m = Milestone.objects.create(application=app, name=name, order=order)
+            due = base + timedelta(days=offsets[idx]) if idx < len(offsets) else None
+            m = Milestone.objects.create(application=app, name=name, order=order, due_date=due)
             for i, tname in enumerate(tasks_map.get(name, [])):
                 Task.objects.create(milestone=m, name=tname, order=i)
     return _json_response({"id": app.id, "status": app.status})
+
+
+@require_http_methods(["GET"])
+def api_application_detail(request, app_id):
+    """Return full application with program details, milestones, tasks, and documents count."""
+    user_id = _user_id(request)
+    try:
+        app = Application.objects.select_related("program").get(id=app_id, user_id=user_id)
+    except Application.DoesNotExist:
+        return _err("Not found", 404)
+    milestones = list(app.milestones.prefetch_related("tasks").order_by("order"))
+    for m in milestones:
+        m.status = _compute_milestone_status(m)
+        m.save()
+    docs_count = ApplicationDocument.objects.filter(application=app).count()
+    return _json_response({
+        "id": app.id,
+        "status": app.status,
+        "notes": app.notes or "",
+        "created_at": app.created_at.isoformat() if app.created_at else None,
+        "updated_at": app.updated_at.isoformat() if app.updated_at else None,
+        "program": {
+            "id": app.program.id,
+            "name": app.program.name,
+            "university": app.program.university,
+            "country": app.program.country,
+            "major": app.program.major,
+            "intake_term": app.program.intake_term,
+        },
+        "milestones": [
+            (lambda ddi: {
+                "id": m.id,
+                "name": m.name,
+                "status": m.status,
+                "order": m.order,
+                "due_date": ddi[0],
+                "due_date_display": ddi[1],
+                "days_remaining": ddi[2],
+                "tasks": [
+                    {"id": t.id, "name": t.name, "completed": t.completed, "order": t.order, "due_date_display": ddi[1], "days_remaining": ddi[2]}
+                    for t in m.tasks.all().order_by("order")
+                ],
+            })(_due_date_info(m.due_date))
+            for m in milestones
+        ],
+        "documents_count": docs_count,
+    })
 
 
 @require_http_methods(["PATCH"])
@@ -156,12 +216,30 @@ def api_timeline_overview(request):
     user_id = _user_id(request)
     app_id = request.GET.get("app")
     applications = list(
-        Application.objects.filter(user_id=user_id).select_related("program").order_by("-updated_at")
+        Application.objects.filter(user_id=user_id)
+        .select_related("program")
+        .prefetch_related("milestones")
+        .order_by("-updated_at")
     )
-    apps_json = [
-        {"id": a.id, "status": a.status, "program": {"id": a.program.id, "name": a.program.name, "university": a.program.university, "country": a.program.country}}
-        for a in applications
-    ]
+
+    def app_deadline_info(app):
+        milestones_with_due = [m for m in app.milestones.all() if m.due_date]
+        if not milestones_with_due:
+            return None, None, None
+        latest = max(m.due_date for m in milestones_with_due)
+        return _due_date_info(latest)
+
+    apps_json = []
+    for a in applications:
+        _, ddl_display, days = app_deadline_info(a)
+        apps_json.append({
+            "id": a.id,
+            "status": a.status,
+            "program": {"id": a.program.id, "name": a.program.name, "university": a.program.university, "country": a.program.country},
+            "due_date_display": ddl_display,
+            "days_remaining": days,
+        })
+
     selected = None
     if app_id:
         try:
@@ -173,18 +251,28 @@ def api_timeline_overview(request):
             for m in milestones:
                 m.status = _compute_milestone_status(m)
                 m.save()
+            _, app_ddl, app_days = app_deadline_info(app)
             selected = {
                 "id": app.id,
                 "status": app.status,
                 "program": {"id": app.program.id, "name": app.program.name, "university": app.program.university, "country": app.program.country},
+                "due_date_display": app_ddl,
+                "days_remaining": app_days,
                 "milestones": [
                     {
                         "id": m.id,
                         "name": m.name,
                         "status": m.status,
-                        "tasks": [{"id": t.id, "name": t.name, "completed": t.completed} for t in m.tasks.all().order_by("order")],
+                        "due_date": ddi[0],
+                        "due_date_display": ddi[1],
+                        "days_remaining": ddi[2],
+                        "tasks": [
+                            {"id": t.id, "name": t.name, "completed": t.completed, "due_date_display": ddi[1], "days_remaining": ddi[2]}
+                            for t in m.tasks.all().order_by("order")
+                        ],
                     }
                     for m in milestones
+                    for ddi in [_due_date_info(m.due_date)]
                 ],
             }
     return _json_response({"applications": apps_json, "selected_application": selected})

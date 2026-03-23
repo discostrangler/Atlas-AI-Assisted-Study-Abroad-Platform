@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import MainLayout from "./layouts/MainLayout";
+import ApplicationDetailPage from "./pages/ApplicationDetailPage";
 import ApplicationsPage from "./pages/ApplicationsPage";
 import DashboardPage from "./pages/DashboardPage";
 import DiscoveryPage from "./pages/DiscoveryPage";
@@ -39,6 +40,7 @@ export default function App() {
         {routes.map((route) => (
           <Route key={route.path} path={route.path} element={route.element} />
         ))}
+        <Route path="/applications/:appId" element={<ApplicationDetailPage />} />
         <Route path="/timeline" element={<TimelineRedirect />} />
         <Route path="/documents" element={<DocumentsRedirect />} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import PageHero from "../components/PageHero";
+import ConfirmModal from "../components/ConfirmModal";
+import ApplicationSearchPicker from "../components/ApplicationSearchPicker";
+import { IconShortlist, IconApplications, IconTimeline, IconDocuments } from "../components/SidebarIcons";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
 
@@ -28,13 +31,6 @@ async function fetchFormData(path, formData, method = "POST") {
   return response.json();
 }
 
-const TAB_STYLE = {
-  padding: "0.9rem 1.2rem",
-  border: "none",
-  background: "none",
-  cursor: "pointer",
-  fontWeight: 400,
-};
 
 export default function ApplicationsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -46,6 +42,11 @@ export default function ApplicationsPage() {
   const [docsData, setDocsData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [confirmModal, setConfirmModal] = useState({ open: false, message: "", onConfirm: null });
+  const [appSearch, setAppSearch] = useState("");
+  const [docSearch, setDocSearch] = useState("");
+  const [uploadFileName, setUploadFileName] = useState("");
+  const fileInputRef = useRef(null);
 
   const activeTab = ["shortlist", "applications", "timeline", "documents"].includes(tabParam)
     ? tabParam
@@ -110,14 +111,20 @@ export default function ApplicationsPage() {
     }
   }
 
-  async function handleRemoveShortlist(programId) {
-    if (!confirm("Remove from shortlist?")) return;
-    try {
-      await fetchJson(`/api/shortlist/${programId}`, { method: "DELETE" });
-      loadApps();
-    } catch (e) {
-      alert(e.message);
-    }
+  function handleRemoveShortlist(programId) {
+    setConfirmModal({
+      open: true,
+      message: "Remove from shortlist?",
+      onConfirm: async () => {
+        setConfirmModal((m) => ({ ...m, open: false }));
+        try {
+          await fetchJson(`/api/shortlist/${programId}`, { method: "DELETE" });
+          loadApps();
+        } catch (e) {
+          alert(e.message);
+        }
+      },
+    });
   }
 
   async function handleStartApplication(programId) {
@@ -169,34 +176,48 @@ export default function ApplicationsPage() {
     try {
       await fetchFormData(`/api/applications/${appParam}/documents/upload`, fd);
       e.target.reset();
+      setUploadFileName("");
       loadDocs();
     } catch (e) {
       alert(e.message);
     }
   }
 
-  async function handleUnmapDocument(mappingId) {
-    if (!appParam || !confirm("Remove this document from this application?")) return;
-    try {
-      await fetchJson(`/api/applications/${appParam}/documents/${mappingId}`, { method: "DELETE" });
-      loadDocs();
-    } catch (e) {
-      alert(e.message);
-    }
+  function handleUnmapDocument(mappingId) {
+    if (!appParam) return;
+    setConfirmModal({
+      open: true,
+      message: "Remove this document from this application?",
+      onConfirm: async () => {
+        setConfirmModal((m) => ({ ...m, open: false }));
+        try {
+          await fetchJson(`/api/applications/${appParam}/documents/${mappingId}`, { method: "DELETE" });
+          loadDocs();
+        } catch (e) {
+          alert(e.message);
+        }
+      },
+    });
   }
 
-  async function handleDeleteVersion(docId, versionId, versionsCount) {
+  function handleDeleteVersion(docId, versionId, versionsCount) {
     if (versionsCount <= 1) {
       alert("Cannot delete the last version.");
       return;
     }
-    if (!confirm("Delete this version?")) return;
-    try {
-      await fetchJson(`/api/documents/${docId}/versions/${versionId}`, { method: "DELETE" });
-      loadDocs();
-    } catch (e) {
-      alert(e.message);
-    }
+    setConfirmModal({
+      open: true,
+      message: "Delete this version?",
+      onConfirm: async () => {
+        setConfirmModal((m) => ({ ...m, open: false }));
+        try {
+          await fetchJson(`/api/documents/${docId}/versions/${versionId}`, { method: "DELETE" });
+          loadDocs();
+        } catch (e) {
+          alert(e.message);
+        }
+      },
+    });
   }
 
   async function handleAddVersion(e, docId) {
@@ -217,137 +238,178 @@ export default function ApplicationsPage() {
 
   const { shortlisted = [], available_to_add = [], applications = [] } = appData || {};
   const { applications: timelineApps = [], selected_application } = timelineData || {};
+
+  function deadlineTone(daysRemaining) {
+    if (daysRemaining == null) return "upcoming";
+    if (daysRemaining < 3) return "overdue"; // red when < 3 days left (or overdue)
+    return "upcoming";
+  }
+
+  const statusLabels = {
+    not_started: "Not started",
+    in_progress: "In progress",
+    submitted: "Submitted",
+    decision: "Decision",
+    pending: "Pending",
+    completed: "Completed",
+  };
+  function formatStatus(s) {
+    return statusLabels[s] ?? (s || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+
+  function filterBySearch(items, getText) {
+    if (!appSearch?.trim()) return items;
+    const q = appSearch.toLowerCase().trim();
+    return items.filter((item) => getText(item).toLowerCase().includes(q));
+  }
+
+  const filteredApplications = filterBySearch(applications, (a) =>
+    [a.program?.name, a.program?.university, a.program?.country].filter(Boolean).join(" ")
+  );
+  const filteredTimelineApps = filterBySearch(timelineApps, (a) =>
+    [a.program?.name, a.program?.university, a.program?.country].filter(Boolean).join(" ")
+  );
+  const filteredShortlisted = filterBySearch(shortlisted, (p) =>
+    [p.name, p.university, p.country].filter(Boolean).join(" ")
+  );
+
+  function filterDocumentsBySearch(docs, q) {
+    if (!q?.trim()) return docs;
+    const lower = q.toLowerCase().trim();
+    return docs.filter((d) => {
+      const typeStr = [d.doc_type, d.label, d.requirement_type].filter(Boolean).join(" ").toLowerCase();
+      const fileStr = (d.versions || []).map((v) => v.file_name || "").join(" ").toLowerCase();
+      return typeStr.includes(lower) || fileStr.includes(lower);
+    });
+  }
+
   const { application: docsApp, documents = [] } = docsData || {};
+  const filteredDocuments = filterDocumentsBySearch(documents, docSearch);
 
   return (
     <>
+      <ConfirmModal
+        open={confirmModal.open}
+        message={confirmModal.message}
+        onConfirm={confirmModal.onConfirm}
+        onCancel={() => setConfirmModal((m) => ({ ...m, open: false }))}
+      />
       <PageHero
         eyebrow="Track Application"
         title="Application workflow and status tracking"
         summary="Manage your shortlist, applications, timeline, and documents."
       />
 
-      <section className="planner-panel" style={{ marginTop: "1.5rem" }}>
-        <div
-          style={{
-            display: "flex",
-            gap: 0,
-            borderBottom: "1px solid var(--border)",
-            marginBottom: "1rem",
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => goTab("shortlist")}
-            style={{
-              ...TAB_STYLE,
-              color: activeTab === "shortlist" ? "var(--accent)" : "var(--text-muted)",
-              fontWeight: activeTab === "shortlist" ? 600 : 400,
-              borderBottom: activeTab === "shortlist" ? "3px solid var(--accent)" : "3px solid transparent",
-            }}
-          >
-            Shortlist <span className="pill-muted" style={{ marginLeft: "0.4rem" }}>{shortlisted.length}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => goTab("applications")}
-            style={{
-              ...TAB_STYLE,
-              color: activeTab === "applications" ? "var(--accent)" : "var(--text-muted)",
-              fontWeight: activeTab === "applications" ? 600 : 400,
-              borderBottom: activeTab === "applications" ? "3px solid var(--accent)" : "3px solid transparent",
-            }}
-          >
-            Applications <span className="pill-muted" style={{ marginLeft: "0.4rem" }}>{applications.length}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => goTab("timeline")}
-            style={{
-              ...TAB_STYLE,
-              color: activeTab === "timeline" ? "var(--accent)" : "var(--text-muted)",
-              fontWeight: activeTab === "timeline" ? 600 : 400,
-              borderBottom: activeTab === "timeline" ? "3px solid var(--accent)" : "3px solid transparent",
-            }}
-          >
-            Timeline
-          </button>
-          <button
-            type="button"
-            onClick={() => goTab("documents")}
-            style={{
-              ...TAB_STYLE,
-              color: activeTab === "documents" ? "var(--accent)" : "var(--text-muted)",
-              fontWeight: activeTab === "documents" ? 600 : 400,
-              borderBottom: activeTab === "documents" ? "3px solid var(--accent)" : "3px solid transparent",
-            }}
-          >
-            Documents <span className="pill-muted" style={{ marginLeft: "0.4rem" }}>{documents.length}</span>
-          </button>
-        </div>
+      <div className="applications-split">
+        <aside className="applications-sidebar">
+          <nav className="applications-sidebar-nav" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "shortlist"}
+              className={`applications-sidebar-tab ${activeTab === "shortlist" ? "active" : ""}`}
+              onClick={() => goTab("shortlist")}
+            >
+              <span className="applications-sidebar-tab-icon"><IconShortlist /></span>
+              <span className="applications-sidebar-tab-label">Shortlist</span>
+              <span className="applications-sidebar-tab-count">{shortlisted.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "applications"}
+              className={`applications-sidebar-tab ${activeTab === "applications" ? "active" : ""}`}
+              onClick={() => goTab("applications")}
+            >
+              <span className="applications-sidebar-tab-icon"><IconApplications /></span>
+              <span className="applications-sidebar-tab-label">Applications</span>
+              <span className="applications-sidebar-tab-count">{applications.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "timeline"}
+              className={`applications-sidebar-tab ${activeTab === "timeline" ? "active" : ""}`}
+              onClick={() => goTab("timeline")}
+            >
+              <span className="applications-sidebar-tab-icon"><IconTimeline /></span>
+              <span className="applications-sidebar-tab-label">Timeline</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "documents"}
+              className={`applications-sidebar-tab ${activeTab === "documents" ? "active" : ""}`}
+              onClick={() => goTab("documents")}
+            >
+              <span className="applications-sidebar-tab-icon"><IconDocuments /></span>
+              <span className="applications-sidebar-tab-label">Documents</span>
+            </button>
+          </nav>
+        </aside>
 
+        <section className="applications-main">
         {activeTab === "shortlist" && (
           <div>
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem", marginBottom: "1rem" }}>
-              <p className="planner-muted" style={{ margin: 0 }}>Not started to apply</p>
-              {available_to_add.length > 0 ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const id = parseInt(e.target.program_id?.value, 10);
-                    if (id) handleAddShortlist(id);
-                  }}
-                  style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginLeft: "auto" }}
-                >
-                  <select
-                    name="program_id"
-                    required
-                    style={{
-                      padding: "0.6rem 0.8rem",
-                      borderRadius: 12,
-                      border: "1px solid var(--border)",
-                      minWidth: 200,
+            <div className="applications-section-header applications-title-row">
+              <p className="applications-section-title">
+                {available_to_add.length > 0
+                  ? "Programs not yet started"
+                  : <>All in shortlist. <Link to="/discovery">Browse Discovery</Link> to add more.</>}
+              </p>
+              <div className="applications-title-row-right">
+                <input
+                  type="search"
+                  value={appSearch}
+                  onChange={(e) => setAppSearch(e.target.value)}
+                  placeholder="Search by program, university, country…"
+                  className="applications-search-input applications-search-inline"
+                  aria-label="Search programs"
+                />
+                {available_to_add.length > 0 && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const id = parseInt(e.target.program_id?.value, 10);
+                      if (id) handleAddShortlist(id);
                     }}
+                    className="applications-add-form"
                   >
-                    <option value="">Add program…</option>
-                    {available_to_add.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} — {p.university}
-                      </option>
-                    ))}
-                  </select>
-                  <button type="submit" className="button button-secondary">
-                    Add
-                  </button>
-                </form>
-              ) : (
-                <p className="planner-muted" style={{ margin: "0 0 0 auto" }}>
-                  All programs in shortlist. <Link to="/discovery">Browse Discovery</Link> to add more.
-                </p>
-              )}
+                    <select name="program_id" required className="applications-select-has-arrow">
+                      <option value="">Add program…</option>
+                      {available_to_add.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} — {p.university}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="submit" className="button">
+                      Add
+                    </button>
+                  </form>
+                )}
+              </div>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-              {shortlisted.length === 0 ? (
-                <p className="planner-muted" style={{ padding: "2rem", textAlign: "center" }}>
-                  {available_to_add.length > 0
-                    ? "No programs in shortlist yet. Add above or browse Discovery."
-                    : "All programs in shortlist. Browse Discovery to add more."}
+            <div className="applications-card-list">
+              {filteredShortlisted.length === 0 ? (
+                <p className="applications-empty">
+                  {shortlisted.length === 0
+                    ? (available_to_add.length > 0
+                      ? "No programs in shortlist yet. Add one above or browse Discovery."
+                      : "All programs in shortlist. Browse Discovery to add more.")
+                    : "No programs match your search."}
                 </p>
               ) : (
-                shortlisted.map((p) => (
-                  <div
-                    key={p.id}
-                    className="application-card"
-                    style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}
-                  >
-                    <div>
-                      <p className="application-title">{p.name}</p>
-                      <p className="planner-muted" style={{ margin: 0 }}>
+                filteredShortlisted.map((p) => (
+                  <article key={p.id} className="applications-card">
+                    <div className="applications-card-main">
+                      <h3 className="applications-card-title">{p.name}</h3>
+                      <p className="applications-card-sub">
                         {p.university}
                         {p.country ? ` · ${p.country}` : ""}
                       </p>
                     </div>
-                    <div style={{ display: "flex", gap: "0.5rem" }}>
+                    <div className="applications-card-actions">
                       <button type="button" className="button" onClick={() => handleStartApplication(p.id)}>
                         Start Application
                       </button>
@@ -355,7 +417,7 @@ export default function ApplicationsPage() {
                         Remove
                       </button>
                     </div>
-                  </div>
+                  </article>
                 ))
               )}
             </div>
@@ -363,140 +425,140 @@ export default function ApplicationsPage() {
         )}
 
         {activeTab === "applications" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-            <p className="planner-muted" style={{ margin: "0 0 0.5rem" }}>Started / in progress</p>
-            {applications.length === 0 ? (
-              <p className="planner-muted" style={{ padding: "2rem", textAlign: "center" }}>
-                No applications yet. Start one from the shortlist.
-              </p>
-            ) : (
-              applications.map((app) => (
-                <div
-                  key={app.id}
-                  className="application-card"
-                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}
-                >
-                  <div>
-                    <p className="application-title">{app.program.name}</p>
-                    <p className="planner-muted" style={{ margin: 0 }}>
-                      {app.program.university}
-                      {app.program.country ? ` · ${app.program.country}` : ""}
-                    </p>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.5rem" }}>
-                      <select
-                        value={app.status}
-                        onChange={(e) => handleStatusChange(app.id, e.target.value)}
-                        style={{
-                          padding: "0.4rem 0.6rem",
-                          borderRadius: 8,
-                          border: "1px solid var(--border)",
-                          fontSize: "0.88rem",
-                        }}
-                      >
-                        <option value="not_started">Not started</option>
-                        <option value="in_progress">In progress</option>
-                        <option value="submitted">Submitted</option>
-                        <option value="decision">Decision</option>
-                      </select>
-                      <span className="pill-muted">{app.status.replace("_", " ")}</span>
+          <div>
+            <div className="applications-title-row">
+              <p className="applications-section-title">Your applications</p>
+              <input
+                type="search"
+                value={appSearch}
+                onChange={(e) => setAppSearch(e.target.value)}
+                placeholder="Search by program, university, country…"
+                className="applications-search-input applications-search-inline"
+                aria-label="Search applications"
+              />
+            </div>
+            <div className="applications-card-list">
+              {filteredApplications.length === 0 ? (
+                <p className="applications-empty">
+                  {applications.length === 0 ? "No applications yet. Start one from the shortlist." : "No applications match your search."}
+                </p>
+              ) : (
+                filteredApplications.map((app) => (
+                  <article key={app.id} className="applications-card">
+                    <div className="applications-card-main">
+                      <h3 className="applications-card-title">
+                        <Link to={`/applications/${app.id}`} className="applications-card-link">
+                          {app.program.name}
+                        </Link>
+                      </h3>
+                      <p className="applications-card-sub">
+                        {app.program.university}
+                        {app.program.country ? ` · ${app.program.country}` : ""}
+                      </p>
+                      <div className="applications-card-meta">
+                        <select
+                          value={app.status}
+                          onChange={(e) => handleStatusChange(app.id, e.target.value)}
+                          className="applications-select applications-select-has-arrow"
+                          style={{ maxWidth: 160 }}
+                        >
+                          <option value="not_started">Not started</option>
+                          <option value="in_progress">In progress</option>
+                          <option value="submitted">Submitted</option>
+                          <option value="decision">Decision</option>
+                        </select>
+                        <span className="pill pill-status" data-status={app.status}>{formatStatus(app.status)}</span>
+                      </div>
                     </div>
-                  </div>
-                  <div style={{ display: "flex", gap: "0.5rem" }}>
-                    <button type="button" className="button" onClick={() => goTab("timeline", app.id)}>
-                      Timeline
-                    </button>
-                    <button type="button" className="button button-secondary" onClick={() => goTab("documents", app.id)}>
-                      Documents
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
+                    <div className="applications-card-actions">
+                      <button type="button" className="button" onClick={() => goTab("timeline", app.id)}>
+                        Timeline
+                      </button>
+                      <button type="button" className="button button-secondary" onClick={() => goTab("documents", app.id)}>
+                        Documents
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
           </div>
         )}
 
         {activeTab === "timeline" && (
           <div>
             {loading && !timelineData ? (
-              <p className="planner-muted">Loading…</p>
+              <p className="applications-empty">Loading…</p>
             ) : selected_application ? (
               <>
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "1rem",
-                    marginBottom: "1rem",
-                  }}
-                >
-                  <p className="planner-muted" style={{ margin: 0 }}>
-                    {selected_application.program.name} — {selected_application.program.university}
-                  </p>
-                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                    <select
-                      value={selected_application.id}
-                      onChange={(e) => {
-                        const id = e.target.value;
-                        if (id) goTab("timeline", id);
-                      }}
-                      style={{
-                        minWidth: 200,
-                        padding: "0.5rem 0.75rem",
-                        borderRadius: 12,
-                        border: "1px solid var(--border)",
-                      }}
-                    >
-                      <option value="">Switch application…</option>
-                      {timelineApps.map((app) => (
-                        <option key={app.id} value={app.id}>
-                          {app.program.name} — {app.program.university}
-                        </option>
-                      ))}
-                    </select>
-                    <button type="button" className="button button-secondary" onClick={() => goTab("timeline")}>
-                      Back to list
-                    </button>
+                <div className="timeline-header">
+                  <Link to="/applications?tab=timeline" className="nav-back-link nav-back-link-corner">
+                    ← Back to Timeline list
+                  </Link>
+                  <div className="timeline-header-main">
+                    <h2 className="timeline-header-title">
+                      {selected_application.program.name}
+                    </h2>
+                    <p className="timeline-header-sub">
+                      {selected_application.program.university}
+                      {selected_application.program.country ? ` · ${selected_application.program.country}` : ""}
+                    </p>
+                    <div className="timeline-progress">
+                      {(() => {
+                        const ms = selected_application.milestones || [];
+                        const done = ms.filter((m) => m.status === "completed").length;
+                        return (
+                          <span className="timeline-progress-text">
+                            {done} of {ms.length} milestones completed
+                          </span>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                  <div className="timeline-header-actions">
+                    <div className="timeline-switcher-wrap">
+                      <p className="timeline-switcher-desc">Switch application to view its timeline. Type to search when you have many.</p>
+                      <ApplicationSearchPicker
+                        apps={timelineApps}
+                        value={selected_application.id}
+                        onChange={(id) => goTab("timeline", id)}
+                        placeholder="Type to search application…"
+                        includeDdl
+                        aria-label="Switch application"
+                      />
+                    </div>
                   </div>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                  {selected_application.milestones?.map((m) => (
+                <div className="applications-timeline">
+                  {selected_application.milestones?.map((m, idx) => (
                     <div
                       key={m.id}
-                      className={`timeline-milestone ${m.status === "completed" ? "completed" : ""}`}
-                      style={{ padding: "1rem", borderBottom: "1px solid var(--border)" }}
+                      className={`applications-milestone applications-milestone-${idx + 1} ${m.status === "completed" ? "completed" : ""}`}
                     >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          marginBottom: "0.75rem",
-                        }}
-                      >
-                        <strong>{m.name}</strong>
-                        <span className="pill pill-status">{m.status.replace("_", " ")}</span>
+                      <div className="applications-milestone-header">
+                        <span className="applications-milestone-step">{idx + 1}</span>
+                        <span className="applications-milestone-name">{m.name}</span>
+                        <span className="pill-status" data-status={m.status}>{formatStatus(m.status)}</span>
                       </div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                      <div>
                         {m.tasks?.map((t) => (
-                          <label
-                            key={t.id}
-                            className={`timeline-task ${t.completed ? "done" : ""}`}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "0.5rem",
-                              cursor: "pointer",
-                            }}
-                          >
+                          <label key={t.id} className={`applications-task ${t.completed ? "done" : ""}`}>
                             <input
                               type="checkbox"
                               checked={t.completed}
                               onChange={() => handleTaskToggle(t.id)}
-                              style={{ width: 18, height: 18 }}
                             />
-                            <span style={{ textDecoration: t.completed ? "line-through" : "none" }}>{t.name}</span>
+                            <span>{t.name}</span>
+                            {t.due_date_display && (
+                              <span
+                                className="pill pill-deadline-date"
+                                data-tone={deadlineTone(t.days_remaining)}
+                                style={{ marginLeft: "0.5rem", fontSize: "0.8rem" }}
+                                title={t.days_remaining != null ? `DDL: ${t.due_date_display} (${t.days_remaining < 0 ? "overdue" : `${t.days_remaining} days left`})` : t.due_date_display}
+                              >
+                                DDL {t.due_date_display}
+                              </span>
+                            )}
                           </label>
                         ))}
                       </div>
@@ -506,40 +568,51 @@ export default function ApplicationsPage() {
               </>
             ) : (
               <>
-                <p className="planner-muted" style={{ margin: "0 0 0.5rem" }}>Select application</p>
-                {timelineApps.length === 0 ? (
-                  <p className="planner-muted" style={{ padding: "2rem", textAlign: "center" }}>
-                    No applications yet. <Link to="/applications">Create one</Link> first.
+                <div className="applications-title-row">
+                  <p className="applications-section-title">Select application</p>
+                  <input
+                    type="search"
+                    value={appSearch}
+                    onChange={(e) => setAppSearch(e.target.value)}
+                    placeholder="Search by program, university, country…"
+                    className="applications-search-input applications-search-inline"
+                    aria-label="Search applications"
+                  />
+                </div>
+                {filteredTimelineApps.length === 0 ? (
+                  <p className="applications-empty">
+                    {timelineApps.length === 0 ? (
+                      <>No applications yet. <Link to="/applications">Create one</Link> first.</>
+                    ) : (
+                      "No applications match your search."
+                    )}
                   </p>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                    {timelineApps.map((app) => (
-                      <div
-                        key={app.id}
-                        className="application-card"
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <div>
-                          <p className="application-title">{app.program.name}</p>
-                          <p className="planner-muted" style={{ margin: 0 }}>
+                  <div className="applications-card-list">
+                    {filteredTimelineApps.map((app) => (
+                      <article key={app.id} className="applications-card">
+                        <div className="applications-card-main">
+                          <h3 className="applications-card-title">
+                            <Link to={`/applications/${app.id}`} className="applications-card-link">
+                              {app.program.name}
+                            </Link>
+                          </h3>
+                          <p className="applications-card-sub">
                             {app.program.university}
                             {app.program.country ? ` · ${app.program.country}` : ""}
                           </p>
-                          <span className="pill-muted" style={{ marginTop: "0.5rem", display: "inline-block" }}>
-                            {app.status.replace("_", " ")}
-                          </span>
+                          <div style={{ marginTop: "0.5rem", display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+                            <span className="pill pill-status" data-status={app.status}>
+                              {formatStatus(app.status)}
+                            </span>
+                          </div>
                         </div>
-                        <div style={{ display: "flex", gap: "0.5rem" }}>
+                        <div className="applications-card-actions">
                           <button type="button" className="button" onClick={() => goTab("timeline", app.id)}>
                             View Timeline
                           </button>
                         </div>
-                      </div>
+                      </article>
                     ))}
                   </div>
                 )}
@@ -549,95 +622,98 @@ export default function ApplicationsPage() {
         )}
 
         {activeTab === "documents" && (
-          <div>
+          <div className="documents-tab-wrap">
             {appParam && docsApp ? (
               <>
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "1rem",
-                    marginBottom: "1rem",
-                  }}
-                >
-                  <p className="planner-muted" style={{ margin: 0 }}>
-                    {docsApp.program.name} — {docsApp.program.university}
-                  </p>
-                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                    <select
-                      value={docsApp.id}
-                      onChange={(e) => {
-                        const id = e.target.value;
-                        if (id) goTab("documents", id);
-                      }}
-                      style={{
-                        minWidth: 200,
-                        padding: "0.5rem 0.75rem",
-                        borderRadius: 12,
-                        border: "1px solid var(--border)",
-                      }}
-                    >
-                      <option value="">Switch application…</option>
-                      {applications.map((app) => (
-                        <option key={app.id} value={app.id}>
-                          {app.program.name} — {app.program.university}
-                        </option>
-                      ))}
-                    </select>
-                    <button type="button" className="button button-secondary" onClick={() => goTab("documents")}>
-                      Back to list
-                    </button>
+                <div className="timeline-header">
+                  <Link to="/applications?tab=documents" className="nav-back-link nav-back-link-corner">
+                    ← Back to Documents list
+                  </Link>
+                  <div className="timeline-header-main">
+                    <h2 className="timeline-header-title">
+                      {docsApp.program?.name || "Documents"}
+                    </h2>
+                    <p className="timeline-header-sub">
+                      {docsApp.program?.university || ""}
+                      {docsApp.program?.country ? ` · ${docsApp.program.country}` : ""}
+                    </p>
+                    <div className="timeline-progress">
+                      <span className="timeline-progress-text">
+                        {documents.length} document{documents.length !== 1 ? "s" : ""}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="timeline-header-actions">
+                    <div className="timeline-switcher-wrap">
+                      <p className="timeline-switcher-desc">Switch application to view or upload documents. Type to search when you have many.</p>
+                      <ApplicationSearchPicker
+                        id="documents-app-picker"
+                        apps={applications}
+                        value={docsApp.id}
+                        onChange={(id) => goTab("documents", id)}
+                        placeholder="Type to search application…"
+                        aria-label="Select application"
+                      />
+                    </div>
                   </div>
                 </div>
-                <form
-                  onSubmit={handleUpload}
-                  encType="multipart/form-data"
-                  style={{
-                    display: "flex",
-                    gap: "0.5rem",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    marginBottom: "1rem",
-                  }}
-                >
-                  <input
-                    type="text"
-                    name="doc_type"
-                    placeholder="Type (cv, sop, transcript)"
-                    required
-                    style={{
-                      padding: "0.5rem 0.75rem",
-                      borderRadius: 8,
-                      border: "1px solid var(--border)",
-                      minWidth: 160,
-                    }}
-                  />
-                  <input type="text" name="requirement_type" placeholder="e.g. cv, sop" style={{ padding: "0.5rem 0.75rem", borderRadius: 8, border: "1px solid var(--border)", width: 100 }} />
-                  <input type="file" name="file" required accept=".pdf,.doc,.docx" />
-                  <button type="submit" className="button">
-                    Upload
-                  </button>
+                <form onSubmit={handleUpload} encType="multipart/form-data" className="applications-upload-form">
+                  <div className="applications-upload-form-row">
+                    <input type="text" name="doc_type" placeholder="Type (cv, sop, transcript)" required />
+                    <input type="text" name="requirement_type" placeholder="Requirement (optional)" />
+                  </div>
+                  <div className="applications-upload-form-row applications-upload-file-row">
+                    <div className="applications-upload-file-wrap">
+                      <button
+                        type="button"
+                        className="button button-secondary applications-upload-choose-btn"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        Choose File
+                      </button>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        name="file"
+                        required
+                        accept=".pdf,.doc,.docx"
+                        className="applications-upload-file-hidden"
+                        onChange={(e) => setUploadFileName(e.target.files?.[0]?.name || "")}
+                      />
+                      <p className="applications-upload-file-name" title={uploadFileName}>
+                        {uploadFileName || "No file chosen"}
+                      </p>
+                    </div>
+                    <button type="submit" className="button">
+                      Upload
+                    </button>
+                  </div>
                 </form>
-                <p className="planner-muted" style={{ margin: "0 0 0.5rem" }}>
-                  {documents.length} document{documents.length !== 1 ? "s" : ""} for this application
-                </p>
-                {documents.length === 0 ? (
-                  <p className="planner-muted" style={{ padding: "2rem", textAlign: "center" }}>
-                    No documents yet. Upload one above.
+                <div className="applications-title-row" style={{ marginBottom: "0.75rem" }}>
+                  <p className="applications-section-title" style={{ marginBottom: 0 }}>
+                    {documents.length} document{documents.length !== 1 ? "s" : ""} for {docsApp.program?.name} — {docsApp.program?.university}
+                  </p>
+                  <input
+                    type="search"
+                    value={docSearch}
+                    onChange={(e) => setDocSearch(e.target.value)}
+                    placeholder="Search by file name or type…"
+                    className="applications-search-input applications-search-inline"
+                    aria-label="Search documents"
+                  />
+                </div>
+                {filteredDocuments.length === 0 ? (
+                  <p className="applications-empty">
+                    {documents.length === 0 ? "No documents yet. Upload one above." : "No documents match your search."}
                   </p>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                    {documents.map((doc) => (
-                      <article
-                        key={doc.mapping_id}
-                        style={{ padding: "1rem", borderBottom: "1px solid var(--border)" }}
-                      >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                  <div>
+                    {filteredDocuments.map((doc) => (
+                      <article key={doc.mapping_id} className="applications-doc-card">
+                        <div className="applications-doc-header">
                           <div>
-                            <h3 style={{ margin: "0 0 0.25rem" }}>{doc.label || doc.doc_type?.toUpperCase()}</h3>
-                            <p className="planner-muted" style={{ margin: 0 }}>
+                            <h3 className="applications-doc-title">{doc.label || doc.doc_type?.toUpperCase()}</h3>
+                            <p className="applications-doc-meta">
                               {doc.doc_type}
                               {doc.requirement_type ? ` · ${doc.requirement_type}` : ""} · {doc.versions?.length || 0} version
                               {(doc.versions?.length || 0) !== 1 ? "s" : ""}
@@ -646,34 +722,26 @@ export default function ApplicationsPage() {
                           <button
                             type="button"
                             className="button button-secondary"
-                            style={{ fontSize: "0.85rem", padding: "0.4rem 0.6rem" }}
+                            style={{ fontSize: "0.85rem", padding: "0.5rem 0.85rem" }}
                             onClick={() => handleUnmapDocument(doc.mapping_id)}
                           >
-                            Remove from application
+                            Remove
                           </button>
                         </div>
-                        <div style={{ marginTop: "0.75rem" }}>
+                        <div>
                           {(doc.versions || []).map((v) => (
-                            <div
-                              key={v.id}
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                padding: "0.4rem 0",
-                                fontSize: "0.9rem",
-                                color: "var(--text-muted)",
-                              }}
-                            >
+                            <div key={v.id} className="applications-doc-version">
                               <span>
                                 v{v.version_number} — {v.file_name || "file"} ({((v.file_size || 0) / 1024).toFixed(1)} KB)
-                                {v.created_at ? ` · ${new Date(v.created_at).toISOString().slice(0, 10)}` : ""}
+                                {v.created_at ? (
+                                  <span className="applications-doc-date"> · Updated: {new Date(v.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+                                ) : ""}
                               </span>
                               {(doc.versions?.length || 0) > 1 && (
                                 <button
                                   type="button"
                                   className="button button-secondary"
-                                  style={{ fontSize: "0.8rem", padding: "0.25rem 0.5rem" }}
+                                  style={{ fontSize: "0.8rem", padding: "0.3rem 0.6rem" }}
                                   onClick={() => handleDeleteVersion(doc.id, v.id, doc.versions?.length || 0)}
                                 >
                                   Delete
@@ -685,27 +753,10 @@ export default function ApplicationsPage() {
                         <form
                           onSubmit={(e) => handleAddVersion(e, doc.id)}
                           encType="multipart/form-data"
-                          style={{
-                            marginTop: "0.75rem",
-                            display: "flex",
-                            gap: "0.5rem",
-                            alignItems: "center",
-                            flexWrap: "wrap",
-                          }}
+                          className="applications-doc-add-version"
                         >
                           <input type="file" name="file" required accept=".pdf,.doc,.docx" />
-                          <input
-                            type="text"
-                            name="notes"
-                            placeholder="Notes (optional)"
-                            style={{
-                              flex: 1,
-                              minWidth: 120,
-                              padding: "0.4rem 0.6rem",
-                              borderRadius: 8,
-                              border: "1px solid var(--border)",
-                            }}
-                          />
+                          <input type="text" name="notes" placeholder="Notes (optional)" style={{ flex: "1 1 140px", minWidth: 140 }} />
                           <button type="submit" className="button button-secondary">
                             Add version
                           </button>
@@ -717,40 +768,41 @@ export default function ApplicationsPage() {
               </>
             ) : (
               <>
-                <p className="planner-muted" style={{ margin: "0 0 0.5rem" }}>Select application</p>
-                {applications.length === 0 ? (
-                  <p className="planner-muted" style={{ padding: "2rem", textAlign: "center" }}>
-                    No applications yet. <Link to="/applications">Create one</Link> first.
+                <div className="applications-title-row">
+                  <p className="applications-section-title">Select application</p>
+                  <input
+                    type="search"
+                    value={appSearch}
+                    onChange={(e) => setAppSearch(e.target.value)}
+                    placeholder="Search by program, university, country…"
+                    className="applications-search-input applications-search-inline"
+                    aria-label="Search applications"
+                  />
+                </div>
+                {filteredApplications.length === 0 ? (
+                  <p className="applications-empty">
+                    {applications.length === 0 ? "No applications yet. Start one from the shortlist." : "No applications match your search."}
                   </p>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                    {applications.map((app) => (
-                      <div
-                        key={app.id}
-                        className="application-card"
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <div>
-                          <p className="application-title">{app.program.name}</p>
-                          <p className="planner-muted" style={{ margin: 0 }}>
+                  <div className="applications-card-list">
+                    {filteredApplications.map((app) => (
+                      <article key={app.id} className="applications-card">
+                        <div className="applications-card-main">
+                          <h3 className="applications-card-title">{app.program.name}</h3>
+                          <p className="applications-card-sub">
                             {app.program.university}
                             {app.program.country ? ` · ${app.program.country}` : ""}
                           </p>
-                          <span className="pill-muted" style={{ marginTop: "0.5rem", display: "inline-block" }}>
-                            {app.status.replace("_", " ")}
+                          <span className="pill pill-status" data-status={app.status} style={{ marginTop: "0.5rem", display: "inline-block" }}>
+                            {formatStatus(app.status)}
                           </span>
                         </div>
-                        <div style={{ display: "flex", gap: "0.5rem" }}>
+                        <div className="applications-card-actions">
                           <button type="button" className="button" onClick={() => goTab("documents", app.id)}>
                             View Documents
                           </button>
                         </div>
-                      </div>
+                      </article>
                     ))}
                   </div>
                 )}
@@ -758,7 +810,8 @@ export default function ApplicationsPage() {
             )}
           </div>
         )}
-      </section>
+        </section>
+      </div>
     </>
   );
 }
