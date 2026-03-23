@@ -123,14 +123,34 @@ def api_create_application(request):
     user_id = _user_id(request)
     data = json.loads(request.body)
     program_id = data.get("program_id")
-    if not program_id:
-        return _err("program_id required", 400)
-    if Application.objects.filter(user_id=user_id, program_id=program_id).exists():
+    program_data = data.get("program")
+
+    program = None
+    if program_id is not None:
+        try:
+            pid = int(program_id)
+            program = Program.objects.filter(id=pid).first()
+        except (TypeError, ValueError):
+            pass
+
+    if program is None and program_data and isinstance(program_data, dict):
+        name = program_data.get("name") or program_data.get("program")
+        university = program_data.get("university")
+        country = program_data.get("country") or ""
+        if name and university:
+            program, _ = Program.objects.get_or_create(
+                name=name, university=university,
+                defaults={"country": country or "", "major": "", "intake_term": ""}
+            )
+
+    if program is None:
+        return _err("program_id or program (name, university, country) required", 400)
+    if Application.objects.filter(user_id=user_id, program_id=program.id).exists():
         return _err("Application for this program already exists", 400)
     base = datetime.utcnow()
     offsets = [14, 28, 42, 56]  # days from now for each milestone
     with transaction.atomic():
-        app = Application.objects.create(user_id=user_id, program_id=program_id)
+        app = Application.objects.create(user_id=user_id, program_id=program.id)
         for idx, (name, order) in enumerate([("Requirements", 0), ("Preparation", 1), ("Submission", 2), ("Decision", 3)]):
             tasks_map = {
                 "Requirements": ["Gather transcripts", "Request recommendations", "Prepare CV"],

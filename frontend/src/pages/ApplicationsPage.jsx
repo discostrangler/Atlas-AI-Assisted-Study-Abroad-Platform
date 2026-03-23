@@ -32,7 +32,11 @@ async function fetchFormData(path, formData, method = "POST") {
 }
 
 
-export default function ApplicationsPage() {
+export default function ApplicationsPage({
+  shortlistedPrograms = [],
+  availableToAdd = [],
+  onToggleShortlist,
+} = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab") || "shortlist";
   const appParam = searchParams.get("app");
@@ -127,9 +131,19 @@ export default function ApplicationsPage() {
     });
   }
 
-  async function handleStartApplication(programId) {
+  async function handleStartApplication(programOrId) {
     try {
-      await fetchJson("/api/applications", { method: "POST", body: JSON.stringify({ program_id: programId }) });
+      const body =
+        typeof programOrId === "object" && programOrId !== null
+          ? {
+              program: {
+                name: programOrId.name || programOrId.program,
+                university: programOrId.university,
+                country: programOrId.country || "",
+              },
+            }
+          : { program_id: programOrId };
+      await fetchJson("/api/applications", { method: "POST", body: JSON.stringify(body) });
       loadApps();
     } catch (e) {
       alert(e.message);
@@ -236,7 +250,13 @@ export default function ApplicationsPage() {
   if (loading && !appData) return <div className="page-content">Loading…</div>;
   if (error) return <div className="page-content">Error: {error}</div>;
 
-  const { shortlisted = [], available_to_add = [], applications = [] } = appData || {};
+  const apiShortlisted = appData?.shortlisted ?? [];
+  const apiAvailableToAdd = appData?.available_to_add ?? [];
+  const applications = appData?.applications ?? [];
+
+  const useShortlistFromProps = Boolean(onToggleShortlist);
+  const shortlisted = useShortlistFromProps ? shortlistedPrograms : apiShortlisted;
+  const available_to_add = useShortlistFromProps ? availableToAdd : apiAvailableToAdd;
   const { applications: timelineApps = [], selected_application } = timelineData || {};
 
   function deadlineTone(daysRemaining) {
@@ -270,8 +290,17 @@ export default function ApplicationsPage() {
     [a.program?.name, a.program?.university, a.program?.country].filter(Boolean).join(" ")
   );
   const filteredShortlisted = filterBySearch(shortlisted, (p) =>
-    [p.name, p.university, p.country].filter(Boolean).join(" ")
+    [p.name || p.program, p.university, p.country].filter(Boolean).join(" ")
   );
+
+  function getApplicationForShortlistItem(p) {
+    const pName = p.name || p.program;
+    return applications.find(
+      (a) =>
+        (a.program?.name === pName || a.program?.name === p.program) &&
+        a.program?.university === p.university
+    ) ?? null;
+  }
 
   function filterDocumentsBySearch(docs, q) {
     if (!q?.trim()) return docs;
@@ -370,8 +399,14 @@ export default function ApplicationsPage() {
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      const id = parseInt(e.target.program_id?.value, 10);
-                      if (id) handleAddShortlist(id);
+                      const id = e.target.program_id?.value;
+                      if (!id) return;
+                      if (useShortlistFromProps && onToggleShortlist) {
+                        onToggleShortlist(id);
+                        e.target.reset();
+                      } else {
+                        handleAddShortlist(typeof id === "string" && /^\d+$/.test(id) ? parseInt(id, 10) : id);
+                      }
                     }}
                     className="applications-add-form"
                   >
@@ -379,7 +414,7 @@ export default function ApplicationsPage() {
                       <option value="">Add program…</option>
                       {available_to_add.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} — {p.university}
+                          {p.name || p.program} — {p.university}
                         </option>
                       ))}
                     </select>
@@ -400,25 +435,57 @@ export default function ApplicationsPage() {
                     : "No programs match your search."}
                 </p>
               ) : (
-                filteredShortlisted.map((p) => (
-                  <article key={p.id} className="applications-card">
-                    <div className="applications-card-main">
-                      <h3 className="applications-card-title">{p.name}</h3>
-                      <p className="applications-card-sub">
-                        {p.university}
-                        {p.country ? ` · ${p.country}` : ""}
-                      </p>
-                    </div>
-                    <div className="applications-card-actions">
-                      <button type="button" className="button" onClick={() => handleStartApplication(p.id)}>
-                        Start Application
-                      </button>
-                      <button type="button" className="button button-secondary" onClick={() => handleRemoveShortlist(p.id)}>
-                        Remove
-                      </button>
-                    </div>
-                  </article>
-                ))
+                filteredShortlisted.map((p) => {
+                  const existingApp = getApplicationForShortlistItem(p);
+                  return (
+                    <article
+                      key={p.id}
+                      className={`applications-card${existingApp ? " applications-card--started" : ""}`}
+                    >
+                      <div className="applications-card-main">
+                        <div className="applications-card-title-row">
+                          <h3 className="applications-card-title">{p.name || p.program}</h3>
+                          {existingApp && (
+                            <span className="pill pill-application-started" title="Application has been started">
+                              Application started
+                            </span>
+                          )}
+                        </div>
+                        <p className="applications-card-sub">
+                          {p.university}
+                          {p.country ? ` · ${p.country}` : ""}
+                        </p>
+                      </div>
+                      <div className="applications-card-actions">
+                        {existingApp ? (
+                          <Link
+                            to={`/applications/${existingApp.id}`}
+                            className="button"
+                          >
+                            View Application
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            className="button"
+                            onClick={() => handleStartApplication(useShortlistFromProps ? p : p.id)}
+                          >
+                            Start Application
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() =>
+                            useShortlistFromProps && onToggleShortlist ? onToggleShortlist(p.id) : handleRemoveShortlist(p.id)
+                          }
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })
               )}
             </div>
           </div>

@@ -283,6 +283,13 @@ a {
   margin-top: 0.25rem;
 }
 
+.button,
+.button-secondary,
+a.button {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .button {
   display: inline-flex;
   align-items: center;
@@ -292,11 +299,11 @@ a {
   border-radius: 999px;
   background: linear-gradient(135deg, var(--brand-solid), var(--accent));
   color: #fff;
-  font-weight: 600;
   border: 1px solid transparent;
   cursor: pointer;
   line-height: 1.2;
   white-space: nowrap;
+  text-decoration: none;
 }
 
 .button-secondary {
@@ -1536,15 +1543,49 @@ a {
   border-color: rgba(168, 85, 247, 0.3);
 }
 
+/* Application started - purple left accent */
+.applications-card.applications-card--started {
+  border-left: 3px solid rgba(109, 40, 217, 0.7);
+}
+
+:root[data-theme="dark"] .applications-card.applications-card--started {
+  border-left: 3px solid rgba(168, 85, 247, 0.75);
+}
+
 .applications-card-main {
   flex: 1;
   min-width: 200px;
+}
+
+.applications-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.25rem;
 }
 
 .applications-card-title {
   margin: 0 0 0.25rem;
   font-size: 1.1rem;
   font-weight: 700;
+}
+
+.applications-card-title-row .applications-card-title {
+  margin-bottom: 0;
+}
+
+.pill-application-started {
+  font-size: 0.72rem;
+  padding: 0.25rem 0.55rem;
+  background: rgba(34, 197, 94, 0.15);
+  color: #047857;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .pill-application-started {
+  background: rgba(34, 197, 94, 0.2);
+  color: #6ee7b7;
 }
 
 .applications-card-link {
