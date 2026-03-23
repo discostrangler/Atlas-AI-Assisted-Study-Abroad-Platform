@@ -11,15 +11,6 @@ import PlanningPage from "./pages/PlanningPage";
 import ProfilePage from "./pages/ProfilePage";
 import ShortlistPage from "./pages/ShortlistPage";
 
-const routes = [
-  { path: "/", label: "Overview", element: <DashboardPage /> },
-  { path: "/applications", label: "Applications", element: <ApplicationsPage /> },
-  { path: "/profile", label: "Profile", element: <ProfilePage /> },
-  { path: "/discovery", label: "Discovery", element: <DiscoveryPage /> },
-  { path: "/shortlist", label: "Shortlist", element: <ShortlistPage /> },
-  { path: "/planning", label: "Planning", element: <PlanningPage /> },
-];
-
 function TimelineRedirect() {
   const { search } = useLocation();
   const app = new URLSearchParams(search).get("app");
@@ -65,6 +56,7 @@ export default function App() {
 
   const routes = [
     { path: "/", label: "Overview", element: <DashboardPage /> },
+    { path: "/applications", label: "Applications", element: <ApplicationsPage /> },
     { path: "/profile", label: "Profile", element: <ProfilePage /> },
     {
       path: "/discovery",
