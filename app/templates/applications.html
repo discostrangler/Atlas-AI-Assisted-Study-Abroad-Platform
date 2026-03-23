@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block content %}
-<section class="hero reveal">
+<section class="hero reveal hero--single">
   <div class="hero-copy">
     <p class="eyebrow">{{ page.eyebrow }}</p>
     <h1>{{ page.headline }}</h1>
@@ -14,12 +14,17 @@
   </div>
 </section>
 
-<section class="sub-window reveal">
-  <div class="sub-tabs">
-    <button type="button" class="sub-tab active" data-tab="shortlist">Shortlist <span class="pill pill-count">{{ shortlisted|length }}</span></button>
-    <button type="button" class="sub-tab" data-tab="applications">Applications <span class="pill pill-count">{{ applications|length }}</span></button>
+<section class="tab-strip reveal">
+  <div class="section-heading">
+    <p class="eyebrow">Shortlist & Applications</p>
+    <h2>Manage your programs and track application progress</h2>
   </div>
-  <div class="sub-content">
+  <div class="sub-window">
+    <div class="sub-tabs">
+      <button type="button" class="sub-tab active" data-tab="shortlist">Shortlist <span class="pill pill-count">{{ shortlisted|length }}</span></button>
+      <button type="button" class="sub-tab" data-tab="applications">Applications <span class="pill pill-count">{{ applications|length }}</span></button>
+    </div>
+    <div class="sub-content">
     <div class="sub-pane active" id="pane-shortlist">
       <div class="pane-head">
         <p class="panel-desc">Not started to apply</p>
@@ -83,6 +88,7 @@
         <p class="empty-state">No applications yet. Start one from the shortlist.</p>
         {% endfor %}
       </div>
+    </div>
     </div>
   </div>
 </section>

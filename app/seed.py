@@ -1,4 +1,5 @@
 """Seed database with demo data. Run once for local dev."""
+
 from __future__ import annotations
 
 import asyncio
@@ -24,7 +25,9 @@ async def seed_async() -> None:
             # Ensure shortlist is populated for existing users (e.g. after adding Shortlist model)
             r = await session.execute(select(Program))
             programs = list(r.scalars().all())
-            r = await session.execute(select(Shortlist).where(Shortlist.user_id == existing_user.id))
+            r = await session.execute(
+                select(Shortlist).where(Shortlist.user_id == existing_user.id)
+            )
             existing_shortlist = {s.program_id for s in r.scalars().all()}
             for p in programs:
                 if p.id not in existing_shortlist:
@@ -34,19 +37,48 @@ async def seed_async() -> None:
             return
 
         # Create demo user
-        user = User(email="demo@atlas.edu", display_name="Demo Student", role="student")
+        user = User(
+            email="demo@atlas.edu",
+            full_name="Demo Student",
+            display_name="Demo Student",
+            role="student",
+        )
         session.add(user)
         await session.flush()
 
         # Create demo programs
         programs_data = [
-            ("MSc Computer Science", "ETH Zurich", "Switzerland", "Computer Science", "Fall 2026"),
-            ("MS Data Science", "Stanford University", "USA", "Data Science", "Fall 2026"),
-            ("MSc AI", "University of Edinburgh", "UK", "Artificial Intelligence", "Fall 2026"),
+            (
+                "MSc Computer Science",
+                "ETH Zurich",
+                "Switzerland",
+                "Computer Science",
+                "Fall 2026",
+            ),
+            (
+                "MS Data Science",
+                "Stanford University",
+                "USA",
+                "Data Science",
+                "Fall 2026",
+            ),
+            (
+                "MSc AI",
+                "University of Edinburgh",
+                "UK",
+                "Artificial Intelligence",
+                "Fall 2026",
+            ),
         ]
         programs = []
         for name, uni, country, major, intake in programs_data:
-            p = Program(name=name, university=uni, country=country, major=major, intake_term=intake)
+            p = Program(
+                name=name,
+                university=uni,
+                country=country,
+                major=major,
+                intake_term=intake,
+            )
             session.add(p)
             await session.flush()
             programs.append(p)
@@ -63,18 +95,34 @@ async def seed_async() -> None:
 
         # Create demo documents (metadata only - no real files for seed)
         doc_cv = await create_document(
-            session, user.id, "cv", "uploads/demo/cv_v1.pdf", "CV_2026.pdf", 1024, "Resume"
+            session,
+            user.id,
+            "cv",
+            "uploads/demo/cv_v1.pdf",
+            "CV_2026.pdf",
+            1024,
+            "Resume",
         )
         doc_sop = await create_document(
-            session, user.id, "sop", "uploads/demo/sop_v1.pdf", "SOP_ETH.pdf", 2048, "Statement of Purpose"
+            session,
+            user.id,
+            "sop",
+            "uploads/demo/sop_v1.pdf",
+            "SOP_ETH.pdf",
+            2048,
+            "Statement of Purpose",
         )
 
         # Map documents to first application
         await map_document_to_application(session, app1.id, doc_cv.id, user.id, "cv")
-        await map_document_to_application(session, app1.id, doc_sop.id, user.id, "personal_statement")
+        await map_document_to_application(
+            session, app1.id, doc_sop.id, user.id, "personal_statement"
+        )
 
         await session.commit()
-        print("Seeded: 1 user, 3 programs (in shortlist), 2 applications, 2 documents, 2 doc-app mappings.")
+        print(
+            "Seeded: 1 user, 3 programs (in shortlist), 2 applications, 2 documents, 2 doc-app mappings."
+        )
 
 
 def run_seed():

@@ -1,4 +1,5 @@
 """Milestone and Task models for progress tracking."""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -24,7 +25,9 @@ class Milestone(Base):
     __tablename__ = "milestones"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), nullable=False)
+    application_id: Mapped[int] = mapped_column(
+        ForeignKey("applications.id"), nullable=False
+    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     due_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[MilestoneStatus] = mapped_column(
@@ -36,9 +39,14 @@ class Milestone(Base):
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
 
-    application: Mapped["Application"] = relationship("Application", back_populates="milestones")
+    application: Mapped["Application"] = relationship(
+        "Application", back_populates="milestones"
+    )
     tasks: Mapped[list["Task"]] = relationship(
-        "Task", back_populates="milestone", cascade="all, delete-orphan", order_by="Task.order"
+        "Task",
+        back_populates="milestone",
+        cascade="all, delete-orphan",
+        order_by="Task.order",
     )
 
 
@@ -48,7 +56,9 @@ class Task(Base):
     __tablename__ = "tasks"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    milestone_id: Mapped[int] = mapped_column(ForeignKey("milestones.id"), nullable=False)
+    milestone_id: Mapped[int] = mapped_column(
+        ForeignKey("milestones.id"), nullable=False
+    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     completed: Mapped[bool] = mapped_column(Boolean, default=False)
     order: Mapped[int] = mapped_column(Integer, default=0)

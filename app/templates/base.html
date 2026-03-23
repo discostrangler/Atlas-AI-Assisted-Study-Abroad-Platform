@@ -14,6 +14,7 @@
     <div class="page-shell">
       <div class="ambient ambient-one"></div>
       <div class="ambient ambient-two"></div>
+      {% if not hide_chrome %}
       <header class="site-header">
         <a class="brand" href="/">
           <span class="brand-mark">AA</span>
@@ -36,11 +37,13 @@
           {% endfor %}
         </nav>
       </header>
+      {% endif %}
 
       <main class="page-content">
         {% block content %}{% endblock %}
       </main>
 
+      {% if not hide_chrome %}
       <footer class="site-footer">
         <div>
           <p>Track Application (Applications, Timeline, Documents) with persistence is live. Auth uses demo user; full RBAC coming.</p>
@@ -51,6 +54,7 @@
           <span>Track Application implemented</span>
         </div>
       </footer>
+      {% endif %}
     </div>
     <script src="{{ url_for('static', path='/js/main.js') }}" defer></script>
   </body>

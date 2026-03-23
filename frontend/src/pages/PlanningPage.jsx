@@ -183,7 +183,9 @@ export default function PlanningPage() {
                   </p>
                   <div className="pill-row">
                     <span className="pill">{application.status}</span>
-                    <span className="pill pill-muted">{application.application_deadline_badge}</span>
+                    <span className="pill pill-deadline" title={application.application_deadline_badge}>
+                      {application.application_deadline_display}
+                    </span>
                   </div>
                 </button>
               ))}
@@ -237,8 +239,8 @@ export default function PlanningPage() {
                       </div>
                       <div className="requirement-meta">
                         <span className="pill pill-muted">{requirement.category}</span>
-                        <span className="status-chip" data-tone={requirement.deadline_state}>
-                          {requirement.deadline_badge}
+                        <span className="pill pill-deadline-date" data-tone={requirement.deadline_state} title={requirement.deadline_badge}>
+                          {requirement.deadline_display}
                         </span>
                       </div>
                     </article>

@@ -4,6 +4,8 @@ This repository contains the **Intelligent Study-Abroad Planning & Tracking Plat
 
 ## Chosen stack
 
+- `SQLite` for local development (PostgreSQL for production)
+- AI planning via Gemini API
 - `Django` for the Python backend in the dedicated `backend/` folder
 - `React` and `Vite` for the frontend in `frontend/`
 - `Django templates` for server-rendered tracking pages and utility pages
@@ -44,6 +46,10 @@ python backend/manage.py migrate
 4. Start the Django backend:
 
 ```bash
+python manage.py seed
+```
+
+4. Start the backend:
 python backend/manage.py runserver 127.0.0.1:8000
 ```
 
@@ -53,6 +59,19 @@ Or use the run script:
 ./scripts/run.sh
 ```
 
+Or manually:
+
+```bash
+python manage.py runserver 127.0.0.1:8000
+```
+
+5. Start the frontend (in another terminal):
+
+```bash
+cd frontend && npm install && npm run dev
+```
+
+6. Open `http://127.0.0.1:5173` (frontend proxies `/api` to backend on port 8000)
 5. Start the React frontend:
 
 ```bash
@@ -89,6 +108,7 @@ This project is compatible with **Azure App Service** for Linux.
 Recommended startup command:
 
 ```bash
+gunicorn backend.wsgi:application
 gunicorn config.wsgi --chdir backend
 ```
 

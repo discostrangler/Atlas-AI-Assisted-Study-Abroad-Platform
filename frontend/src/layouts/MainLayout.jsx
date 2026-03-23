@@ -17,7 +17,11 @@ export default function MainLayout({ routes }) {
     <div className="app-shell">
       <header className="site-header">
         <div className="brand-block">
-          <p className="brand-name bungee-regular">Atlas</p>
+          <span className="brand-mark">AT</span>
+          <div>
+            <p className="brand-name">Atlas</p>
+            <p className="brand-tagline">Study-abroad planning workspace</p>
+          </div>
         </div>
 
         <div className="header-actions">

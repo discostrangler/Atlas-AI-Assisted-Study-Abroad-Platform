@@ -1,4 +1,5 @@
 """Application, milestone, and task service logic."""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -17,7 +18,9 @@ async def list_applications(session: AsyncSession, user_id: int) -> list[Applica
     """List all applications for a user."""
     result = await session.execute(
         select(Application)
-        .options(selectinload(Application.program), selectinload(Application.milestones))
+        .options(
+            selectinload(Application.program), selectinload(Application.milestones)
+        )
         .where(Application.user_id == user_id)
         .order_by(Application.updated_at.desc())
     )
@@ -77,7 +80,11 @@ async def create_application(
         await session.flush()
         # Add placeholder tasks per milestone
         task_names = {
-            "Requirements": ["Gather transcripts", "Request recommendations", "Prepare CV"],
+            "Requirements": [
+                "Gather transcripts",
+                "Request recommendations",
+                "Prepare CV",
+            ],
             "Preparation": ["Draft personal statement", "Tailor documents per program"],
             "Submission": ["Submit application", "Pay fees", "Send documents"],
             "Decision": ["Track decision", "Accept/decline offer"],
@@ -119,9 +126,7 @@ def _compute_milestone_status(milestone: Milestone) -> MilestoneStatus:
     return MilestoneStatus.IN_PROGRESS
 
 
-async def toggle_task(
-    session: AsyncSession, task_id: int, user_id: int
-) -> Task | None:
+async def toggle_task(session: AsyncSession, task_id: int, user_id: int) -> Task | None:
     """Toggle task completion. Auto-updates parent milestone status."""
     result = await session.execute(
         select(Task)

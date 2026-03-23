@@ -1,4 +1,5 @@
 """Program model. Shortlist data will come from Tharun's module."""
+
 from __future__ import annotations
 
 from sqlalchemy import String
@@ -17,7 +18,9 @@ class Program(Base):
     university: Mapped[str] = mapped_column(String(255), nullable=False)
     country: Mapped[str | None] = mapped_column(String(100), nullable=True)
     major: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    intake_term: Mapped[str | None] = mapped_column(String(50), nullable=True)  # e.g. Fall 2026
+    intake_term: Mapped[str | None] = mapped_column(
+        String(50), nullable=True
+    )  # e.g. Fall 2026
 
     applications: Mapped[list["Application"]] = relationship(
         "Application", back_populates="program", cascade="all, delete-orphan"
