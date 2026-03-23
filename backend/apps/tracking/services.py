@@ -206,6 +206,14 @@ def get_document(document_id: int, user):
     return Document.objects.filter(id=document_id, user=user).prefetch_related("versions", "application_mappings").first()
 
 
+def get_document_by_type(user, doc_type: str):
+    """Get existing document by user and doc_type (case-insensitive)."""
+    norm = (doc_type or "").strip().lower()
+    if not norm:
+        return None
+    return Document.objects.filter(user=user, doc_type__iexact=norm).first()
+
+
 def create_document(user, doc_type: str, file_path: str, file_name: str | None = None, file_size: int | None = None, label: str | None = None):
     document = Document.objects.create(user=user, doc_type=doc_type, label=label or doc_type.upper())
     DocumentVersion.objects.create(
@@ -234,6 +242,40 @@ def add_document_version(user, document_id: int, file_path: str, file_name: str 
     )
 
 
+def update_version_file_name(user, document_id: int, version_id: int, file_name: str) -> DocumentVersion | None:
+    """Update file_name for a document version. Returns the version or None if not found."""
+    version = (
+        DocumentVersion.objects.filter(
+            document_id=document_id,
+            document__user=user,
+            id=version_id,
+        )
+        .select_related("document")
+        .first()
+    )
+    if not version:
+        return None
+    version.file_name = (file_name or "").strip() or version.file_name
+    version.save(update_fields=["file_name"])
+    return version
+
+
+def delete_document_version(user, document_id: int, version_id: int) -> bool:
+    """Delete a version. Returns False if not found or if it's the last version."""
+    document = get_document(document_id, user)
+    if not document:
+        return False
+    versions = list(document.versions.all())
+    if len(versions) <= 1:
+        return False
+    target = next((v for v in versions if v.id == version_id), None)
+    if not target:
+        return False
+    ApplicationDocument.objects.filter(document_version_id=version_id).update(document_version_id=None)
+    target.delete()
+    return True
+
+
 def map_document_to_application(user, application_id: int, document_id: int, requirement_type: str | None = None, document_version_id: int | None = None):
     application = Application.objects.filter(id=application_id, user=user).first()
     document = Document.objects.filter(id=document_id, user=user).first()
@@ -242,12 +284,18 @@ def map_document_to_application(user, application_id: int, document_id: int, req
     document_version = None
     if document_version_id:
         document_version = DocumentVersion.objects.filter(id=document_version_id, document=document).first()
-    return ApplicationDocument.objects.create(
+    mapping, created = ApplicationDocument.objects.get_or_create(
         application=application,
         document=document,
-        document_version=document_version,
-        requirement_type=requirement_type or "",
+        defaults={"requirement_type": requirement_type or "", "document_version": document_version},
     )
+    if not created and (requirement_type is not None or document_version is not None):
+        if requirement_type is not None:
+            mapping.requirement_type = requirement_type
+        if document_version is not None:
+            mapping.document_version = document_version
+        mapping.save(update_fields=["requirement_type", "document_version"])
+    return mapping
 
 
 def unmap_document_from_application(user, mapping_id: int):

@@ -1640,6 +1640,21 @@ a.button {
   box-shadow: 0 0 0 2px rgba(147, 51, 234, 0.2);
 }
 
+.rename-modal-input {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 0.95rem;
+}
+.rename-modal-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(147, 51, 234, 0.2);
+}
+
 .applications-main {
   flex: 1;
   min-width: 0;
@@ -2525,6 +2540,7 @@ a.button {
   flex-direction: row;
   align-items: center;
   gap: 0.75rem;
+  position: relative;
 }
 
 .applications-upload-choose-btn {
@@ -2633,8 +2649,7 @@ a.button {
   border-top: 1px solid var(--border);
 }
 
-.applications-doc-add-version input[type="text"],
-.applications-doc-add-version input[type="file"] {
+.applications-doc-add-version input[type="text"] {
   padding: 0.5rem 0.75rem;
   border-radius: 10px;
   border: 1px solid var(--border);

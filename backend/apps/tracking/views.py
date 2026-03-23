@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from datetime import date
 from pathlib import Path
+from time import time_ns
 
 from django.http import Http404, JsonResponse
 from django.shortcuts import render
@@ -16,9 +17,11 @@ from .services import (
     add_to_shortlist,
     create_application,
     create_document,
+    delete_document_version,
     ensure_demo_data,
     get_application,
     get_application_documents,
+    get_document_by_type,
     list_applications,
     list_documents,
     list_programs,
@@ -31,6 +34,7 @@ from .services import (
     unmap_document_from_application,
     update_application_status,
     update_milestone_status,
+    update_version_file_name,
 )
 
 
@@ -413,6 +417,64 @@ def api_add_document_version(request, doc_id: int):
     if not version:
         return JsonResponse({"detail": "Document not found"}, status=404)
     return JsonResponse({"id": version.id, "version_number": version.version_number})
+
+
+@csrf_exempt
+def api_document_version_detail(request, doc_id: int, version_id: int):
+    """PATCH: rename file_name. DELETE: remove version (not if last)."""
+    user = ensure_demo_data()
+    if request.method == "PATCH":
+        body = _json_body(request)
+        file_name = body.get("file_name")
+        if file_name is None or not str(file_name).strip():
+            return JsonResponse({"detail": "file_name required"}, status=400)
+        version = update_version_file_name(user, doc_id, version_id, str(file_name).strip())
+        if not version:
+            return JsonResponse({"detail": "Not found"}, status=404)
+        return JsonResponse({"id": version.id, "file_name": version.file_name})
+    if request.method == "DELETE":
+        ok = delete_document_version(user, doc_id, version_id)
+        if not ok:
+            return JsonResponse({"detail": "Not found or cannot delete the last version"}, status=400)
+        return JsonResponse({"ok": True})
+    return JsonResponse({"detail": "Method not allowed"}, status=405)
+
+
+@csrf_exempt
+def api_upload_document_to_application(request, app_id: int):
+    """Upload file: if doc_type exists (case-insensitive), add version; else create new document."""
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+    user = ensure_demo_data()
+    application = get_application(user, app_id)
+    if not application:
+        return JsonResponse({"detail": "Application not found"}, status=404)
+    upload = request.FILES.get("file")
+    if not upload:
+        return JsonResponse({"detail": "File is required"}, status=400)
+    doc_type = (request.POST.get("doc_type") or "other").strip().lower()
+    req_type = (request.POST.get("requirement_type") or "").strip() or None
+    safe_name = Path(upload.name or "upload").name
+
+    existing_doc = get_document_by_type(user, doc_type)
+    if existing_doc:
+        file_path, file_size = save_uploaded_file(upload, f"{user.id}_{doc_type}_v{time_ns()}_{safe_name}")
+        version = add_document_version(user, existing_doc.id, file_path, safe_name, file_size, None)
+        mapping = map_document_to_application(
+            user, app_id, existing_doc.id,
+            requirement_type=req_type,
+            document_version_id=version.id,
+        )
+        return JsonResponse({
+            "id": existing_doc.id,
+            "mapping_id": mapping.id,
+            "doc_type": existing_doc.doc_type,
+            "version_added": True,
+        })
+    file_path, file_size = save_uploaded_file(upload, f"{user.id}_{doc_type}_{safe_name}")
+    document = create_document(user, doc_type, file_path, safe_name, file_size, doc_type.upper())
+    mapping = map_document_to_application(user, app_id, document.id, requirement_type=req_type, document_version_id=document.versions.first().id)
+    return JsonResponse({"id": document.id, "mapping_id": mapping.id, "doc_type": document.doc_type})
 
 
 @csrf_exempt
