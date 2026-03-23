@@ -19,6 +19,8 @@ urlpatterns = [
     path("api/tasks/<int:task_id>/toggle", views.api_toggle_task),
     path("api/documents", views.api_create_document),
     path("api/documents/<int:doc_id>/versions", views.api_add_document_version),
+    path("api/documents/<int:doc_id>/versions/<int:version_id>", views.api_document_version_detail),
+    path("api/applications/<int:app_id>/documents/upload", views.api_upload_document_to_application),
     path("api/applications/<int:app_id>/documents", views.api_application_documents),
     path("api/applications/<int:app_id>/documents/<int:mapping_id>", views.api_unmap_document),
 ]
