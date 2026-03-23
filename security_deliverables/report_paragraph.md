@@ -1,0 +1,2 @@
+# Report Paragraph
+The security module for the Intelligent Study Abroad Planning and Tracking Platform focuses on authentication and access control for Student and Recruiter roles. The design separates login logic by role, requires recruiter approval before successful access, applies password hashing for secure credential storage, and uses role-based checks to reduce unauthorized access risk. For academic alignment and secure design justification, the module references OWASP ASVS as the recommended application security framework.
