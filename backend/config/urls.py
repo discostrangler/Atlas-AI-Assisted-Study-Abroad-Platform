@@ -9,6 +9,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("", views.home),
     path("healthz", views.healthz),
+    path("", include("apps.accounts.urls")),
     path("", include("apps.planning.urls")),
     path("", include("apps.tracking.urls")),
     path("tabs/<slug:slug>", views.tab_page),
