@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero reveal {% if not selected_application %}hero--single{% endif %}">
+  <div class="hero-copy">
+    <p class="eyebrow">{{ page.eyebrow }}</p>
+    <h1>{{ page.headline }}</h1>
+    <p class="hero-summary">{{ page.summary }}</p>
+    <div class="badge-row">
+      {% for badge in page.badges %}
+      <span class="pill">{{ badge }}</span>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+{% if selected_application %}
+<section class="tab-strip reveal">
+  <div class="section-heading timeline-heading">
+    <div>
+      <p class="eyebrow">Progress</p>
+      <h2>{{ selected_application.program.name }} — {{ selected_application.program.university }}</h2>
+    </div>
+    <div class="timeline-toolbar">
+      <select class="form-select app-dropdown" id="app-dropdown">
+        <option value="">Switch application…</option>
+        {% for app in applications %}
+        <option value="{{ app.id }}" {% if app.id == selected_application.id %}selected{% endif %}>{{ app.program.name }} — {{ app.program.university }}</option>
+        {% endfor %}
+      </select>
+      <a href="/tabs/timeline" class="button button-secondary">Back to list</a>
+    </div>
+  </div>
+  <div class="timeline">
+    {% for m in selected_application.milestones %}
+    <div class="timeline-milestone {% if m.status == 'completed' %}completed{% endif %}" data-milestone-id="{{ m.id }}">
+      <div class="milestone-header">
+        <strong>{{ m.name }}</strong>
+        <span class="pill pill-status">{{ m.get_status_display }}</span>
+      </div>
+      <div class="timeline-tasks">
+        {% for t in m.tasks %}
+        <label class="timeline-task {% if t.completed %}done{% endif %}">
+          <input type="checkbox" class="task-toggle" data-task-id="{{ t.id }}" {% if t.completed %}checked{% endif %}>
+          <span>{{ t.name }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<section class="tab-strip reveal">
+  <div class="section-heading">
+    <p class="eyebrow">Select application</p>
+    <h2>View timeline</h2>
+  </div>
+  {% if applications %}
+  <div class="app-list">
+    {% for app in applications %}
+    <article class="app-card">
+      <div class="app-card-main">
+        <h3>{{ app.program.name }}</h3>
+        <p class="app-meta">{{ app.program.university }}{% if app.program.country %} · {{ app.program.country }}{% endif %}</p>
+        <div class="app-status-row">
+          <span class="pill pill-status">{{ app.get_status_display }}</span>
+        </div>
+      </div>
+      <div class="app-card-actions">
+        <a href="/tabs/timeline?app={{ app.id }}" class="button button-primary">View Timeline</a>
+        <a href="/tabs/documents" class="button button-secondary">Documents</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty-state">No applications yet. <a href="/tabs/applications">Create one</a> first.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="callout reveal">
+  <div>
+    <p class="eyebrow">Build Note</p>
+    <h2>{{ page.callout.title }}</h2>
+  </div>
+  <p>{{ page.callout.text }}</p>
+</section>
+
+<script>
+document.getElementById('app-dropdown')?.addEventListener('change', (e) => {
+  const appId = e.target.value;
+  if (appId) window.location.href = '/tabs/timeline?app=' + appId;
+});
+
+document.querySelectorAll('.task-toggle').forEach(cb => {
+  cb.addEventListener('change', async () => {
+    const taskId = cb.dataset.taskId;
+    try {
+      const r = await fetch(`/api/tasks/${taskId}/toggle`, { method: 'POST' });
+      const data = await r.json();
+      if (r.ok) {
+        const label = cb.closest('.timeline-task');
+        label.classList.toggle('done', data.completed);
+        // Update milestone badge (status is auto-derived from tasks)
+        if (data.milestone_id && data.milestone_status) {
+          const ms = document.querySelector(`[data-milestone-id="${data.milestone_id}"]`);
+          if (ms) {
+            const pill = ms.querySelector('.pill-status');
+            if (pill) pill.textContent = data.milestone_status.replace('_', ' ');
+            ms.classList.toggle('completed', data.milestone_status === 'completed');
+          }
+        }
+      }
+    } catch (err) {}
+  });
+});
+</script>
+{% endblock %}
