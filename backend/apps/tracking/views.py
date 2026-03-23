@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 from django.http import Http404, JsonResponse
@@ -9,7 +10,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from config.page_data import APP_NAME, APP_TAGLINE, PAGES, build_nav
 
-from .models import ApplicationStatus, MilestoneStatus
+from .models import ApplicationStatus, MilestoneStatus, Program
 from .services import (
     add_document_version,
     add_to_shortlist,
@@ -49,6 +50,18 @@ def _json_body(request) -> dict:
     if not request.body:
         return {}
     return json.loads(request.body.decode("utf-8"))
+
+
+def _due_date_info(due_value):
+    """Return (due_date_iso, due_date_display, days_remaining) or (None, None, None)."""
+    if due_value is None:
+        return None, None, None
+    d = due_value.date() if hasattr(due_value, "date") else due_value
+    if isinstance(d, str):
+        d = date.fromisoformat(d)
+    today = date.today()
+    days = (d - today).days
+    return d.isoformat(), d.strftime("%b %d, %Y"), days
 
 
 def discovery_page(request):
@@ -98,6 +111,172 @@ def application_documents_fragment(request, app_id: int):
     return render(request, "partials/app_documents.html", {"application": application, "mappings": mappings})
 
 
+def api_applications_overview(request):
+    """Return shortlisted programs, available to add, and applications for the React frontend."""
+    if request.method != "GET":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+    user = ensure_demo_data()
+    shortlisted = list(
+        Program.objects.filter(shortlist_items__user=user)
+        .exclude(applications__user=user)
+        .distinct()
+        .order_by("name")
+    )
+    applications = list_applications(user)
+    available_to_add = list_programs_not_in_shortlist(user)
+    return JsonResponse(
+        {
+            "shortlisted": [
+                {"id": p.id, "name": p.name, "university": p.university, "country": p.country}
+                for p in shortlisted
+            ],
+            "available_to_add": [
+                {"id": p.id, "name": p.name, "university": p.university, "country": p.country}
+                for p in available_to_add
+            ],
+            "applications": [
+                {
+                    "id": a.id,
+                    "status": a.status,
+                    "program": {
+                        "id": a.program.id,
+                        "name": a.program.name,
+                        "university": a.program.university,
+                        "country": a.program.country,
+                    },
+                }
+                for a in applications
+            ],
+        }
+    )
+
+
+def api_application_detail(request, app_id: int):
+    """Return full application with program, milestones, tasks for the React frontend."""
+    if request.method != "GET":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+    user = ensure_demo_data()
+    application = get_application(user, app_id)
+    if not application:
+        return JsonResponse({"detail": "Not found"}, status=404)
+    docs_count = application.document_mappings.count()
+    milestones = list(application.milestones.prefetch_related("tasks").order_by("order"))
+    return JsonResponse(
+        {
+            "id": application.id,
+            "status": application.status,
+            "notes": application.notes or "",
+            "created_at": application.created_at.isoformat() if application.created_at else None,
+            "updated_at": application.updated_at.isoformat() if application.updated_at else None,
+            "program": {
+                "id": application.program.id,
+                "name": application.program.name,
+                "university": application.program.university,
+                "country": application.program.country,
+                "major": application.program.major,
+                "intake_term": application.program.intake_term,
+            },
+            "milestones": [
+                {
+                    "id": m.id,
+                    "name": m.name,
+                    "status": m.status,
+                    "order": m.order,
+                    "due_date": _due_date_info(m.due_date)[0],
+                    "due_date_display": _due_date_info(m.due_date)[1],
+                    "days_remaining": _due_date_info(m.due_date)[2],
+                    "tasks": [
+                        {
+                            "id": t.id,
+                            "name": t.name,
+                            "completed": t.completed,
+                            "order": t.order,
+                            "due_date_display": _due_date_info(m.due_date)[1],
+                            "days_remaining": _due_date_info(m.due_date)[2],
+                        }
+                        for t in m.tasks.all().order_by("order")
+                    ],
+                }
+                for m in milestones
+            ],
+            "documents_count": docs_count,
+        }
+    )
+
+
+def api_timeline_overview(request):
+    """Return applications list and optionally selected application for timeline tab."""
+    if request.method != "GET":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+    user = ensure_demo_data()
+    app_id = request.GET.get("app")
+    applications = list_applications(user)
+
+    def app_deadline_info(app):
+        milestones_with_due = [m for m in app.milestones.all() if m.due_date]
+        if not milestones_with_due:
+            return None, None, None
+        latest = max(m.due_date for m in milestones_with_due)
+        return _due_date_info(latest)
+
+    apps_json = [
+        {
+            "id": a.id,
+            "status": a.status,
+            "program": {
+                "id": a.program.id,
+                "name": a.program.name,
+                "university": a.program.university,
+                "country": a.program.country,
+            },
+            "due_date_display": app_deadline_info(a)[1],
+            "days_remaining": app_deadline_info(a)[2],
+        }
+        for a in applications
+    ]
+
+    selected = None
+    if app_id:
+        application = get_application(user, int(app_id))
+        if application:
+            milestones = list(application.milestones.prefetch_related("tasks").order_by("order"))
+            _, app_ddl, app_days = app_deadline_info(application)
+            selected = {
+                "id": application.id,
+                "status": application.status,
+                "program": {
+                    "id": application.program.id,
+                    "name": application.program.name,
+                    "university": application.program.university,
+                    "country": application.program.country,
+                },
+                "due_date_display": app_ddl,
+                "days_remaining": app_days,
+                "milestones": [
+                    {
+                        "id": m.id,
+                        "name": m.name,
+                        "status": m.status,
+                        "due_date": _due_date_info(m.due_date)[0],
+                        "due_date_display": _due_date_info(m.due_date)[1],
+                        "days_remaining": _due_date_info(m.due_date)[2],
+                        "tasks": [
+                            {
+                                "id": t.id,
+                                "name": t.name,
+                                "completed": t.completed,
+                                "due_date_display": _due_date_info(m.due_date)[1],
+                                "days_remaining": _due_date_info(m.due_date)[2],
+                            }
+                            for t in m.tasks.all().order_by("order")
+                        ],
+                    }
+                    for m in milestones
+                ],
+            }
+    return JsonResponse({"applications": apps_json, "selected_application": selected})
+
+
 @csrf_exempt
 def api_add_to_shortlist(request):
     if request.method != "POST":
@@ -123,8 +302,33 @@ def api_create_application(request):
         return JsonResponse({"detail": "Method not allowed"}, status=405)
     user = ensure_demo_data()
     body = _json_body(request)
+    program_id = body.get("program_id")
+    program_data = body.get("program")
+
+    program = None
+    if program_id is not None:
+        try:
+            program = Program.objects.filter(id=int(program_id)).first()
+        except (TypeError, ValueError):
+            pass
+    if program is None and program_data and isinstance(program_data, dict):
+        name = program_data.get("name") or program_data.get("program")
+        university = program_data.get("university")
+        country = (program_data.get("country") or "").strip()
+        if name and university:
+            program, _ = Program.objects.get_or_create(
+                name=name.strip(),
+                university=university.strip(),
+                defaults={"country": country or "", "major": "", "intake_term": ""},
+            )
+
+    if program is None:
+        return JsonResponse(
+            {"message": "program_id or program (name, university, country) required"},
+            status=400,
+        )
     try:
-        application = create_application(user, int(body["program_id"]))
+        application = create_application(user, program.id)
     except ValueError as error:
         return JsonResponse({"message": str(error)}, status=400)
     return JsonResponse({"id": application.id, "status": application.status})
@@ -212,21 +416,65 @@ def api_add_document_version(request, doc_id: int):
 
 
 @csrf_exempt
-def api_map_document(request, app_id: int):
-    if request.method != "POST":
-        return JsonResponse({"detail": "Method not allowed"}, status=405)
+def api_application_documents(request, app_id: int):
+    """GET: list documents for application. POST: map existing document to application."""
     user = ensure_demo_data()
-    body = _json_body(request)
-    mapping = map_document_to_application(
-        user,
-        app_id,
-        int(body["document_id"]),
-        body.get("requirement_type"),
-        body.get("document_version_id"),
-    )
-    if not mapping:
-        return JsonResponse({"detail": "Application or document not found"}, status=404)
-    return JsonResponse({"id": mapping.id})
+    application = get_application(user, app_id)
+    if not application:
+        return JsonResponse({"detail": "Not found"}, status=404)
+
+    if request.method == "GET":
+        mappings = get_application_documents(user, app_id)
+        docs_json = []
+        for m in mappings:
+            doc = m.document
+            versions = list(doc.versions.all().order_by("-version_number"))
+            docs_json.append(
+                {
+                    "id": doc.id,
+                    "mapping_id": m.id,
+                    "doc_type": doc.doc_type,
+                    "label": doc.label or "",
+                    "requirement_type": m.requirement_type or "",
+                    "versions": [
+                        {
+                            "id": v.id,
+                            "version_number": v.version_number,
+                            "file_name": v.file_name or "",
+                            "file_size": v.file_size,
+                            "created_at": v.created_at.isoformat() if v.created_at else None,
+                        }
+                        for v in versions
+                    ],
+                }
+            )
+        return JsonResponse(
+            {
+                "application": {
+                    "id": application.id,
+                    "program": {
+                        "name": application.program.name,
+                        "university": application.program.university,
+                    },
+                },
+                "documents": docs_json,
+            }
+        )
+
+    if request.method == "POST":
+        body = _json_body(request)
+        mapping = map_document_to_application(
+            user,
+            app_id,
+            int(body["document_id"]),
+            body.get("requirement_type"),
+            body.get("document_version_id"),
+        )
+        if not mapping:
+            return JsonResponse({"detail": "Application or document not found"}, status=404)
+        return JsonResponse({"id": mapping.id})
+
+    return JsonResponse({"detail": "Method not allowed"}, status=405)
 
 
 @csrf_exempt
