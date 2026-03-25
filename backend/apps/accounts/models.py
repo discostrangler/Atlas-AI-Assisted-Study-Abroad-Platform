@@ -7,6 +7,7 @@ from django.db import models
 class UserRole(models.TextChoices):
     STUDENT = "student", "Student"
     RECRUITER = "recruiter", "Recruiter"
+    ADMIN = "admin", "Admin"
 
 
 class AccountProfile(models.Model):

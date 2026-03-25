@@ -55,6 +55,23 @@ class AccountsApiTests(TestCase):
         self.assertEqual(logout_response.status_code, 200)
         self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
 
+    def test_admin_onboarding_sets_session_and_me(self):
+        create_response = self.client.post(
+            "/api/onboarding/admin",
+            data={
+                "email": "admin1@example.com",
+                "full_name": "Admin One",
+                "role": "admin",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(create_response.status_code, 201)
+
+        me_response = self.client.get("/api/auth/me")
+        self.assertEqual(me_response.status_code, 200)
+        self.assertEqual(me_response.json()["role"], "admin")
+        self.assertEqual(me_response.json()["profile"], {})
+
     def test_login_not_found_returns_404(self):
         response = self.client.post(
             "/api/auth/login",
@@ -90,6 +107,57 @@ class AccountsApiTests(TestCase):
         self.assertEqual(patch_response.status_code, 200)
         self.assertEqual(patch_response.json()["profile"]["job_title"], "Director")
 
+    def test_profile_requires_authenticated_owner(self):
+        create_response = self.client.post(
+            "/api/onboarding/student",
+            data={
+                "email": "student-secure@example.com",
+                "full_name": "Student Secure",
+                "role": "student",
+                "citizenship": "Canada",
+                "current_education": "Bachelor",
+                "target_degrees": ["Master's"],
+                "target_country": "United Kingdom",
+            },
+            content_type="application/json",
+        )
+        user_id = create_response.json()["id"]
+
+        self.client.post("/api/auth/logout", data="{}", content_type="application/json")
+        unauthenticated_response = self.client.get(f"/api/profiles/{user_id}")
+        self.assertEqual(unauthenticated_response.status_code, 401)
+
+    def test_profile_forbidden_for_other_user(self):
+        student_response = self.client.post(
+            "/api/onboarding/student",
+            data={
+                "email": "student-owned@example.com",
+                "full_name": "Student Owned",
+                "role": "student",
+                "citizenship": "Canada",
+                "current_education": "Bachelor",
+                "target_degrees": ["Master's"],
+                "target_country": "United Kingdom",
+            },
+            content_type="application/json",
+        )
+        student_user_id = student_response.json()["id"]
+
+        self.client.post("/api/auth/logout", data="{}", content_type="application/json")
+        self.client.post(
+            "/api/onboarding/recruiter",
+            data={
+                "email": "recruiter-secure@example.com",
+                "full_name": "Recruiter Secure",
+                "role": "recruiter",
+                "university_name": "North School",
+            },
+            content_type="application/json",
+        )
+
+        forbidden_response = self.client.get(f"/api/profiles/{student_user_id}")
+        self.assertEqual(forbidden_response.status_code, 403)
+
     def test_model_records_created(self):
         self.client.post(
             "/api/onboarding/student",
@@ -114,8 +182,17 @@ class AccountsApiTests(TestCase):
             },
             content_type="application/json",
         )
+        self.client.post(
+            "/api/onboarding/admin",
+            data={
+                "email": "admin2@example.com",
+                "full_name": "Admin Two",
+                "role": "admin",
+            },
+            content_type="application/json",
+        )
 
-        self.assertEqual(AccountProfile.objects.count(), 2)
+        self.assertEqual(AccountProfile.objects.count(), 3)
         self.assertEqual(StudentProfile.objects.count(), 1)
         self.assertEqual(RecruiterProfile.objects.count(), 1)
 

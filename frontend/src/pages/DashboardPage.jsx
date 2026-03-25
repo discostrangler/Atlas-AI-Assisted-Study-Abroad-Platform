@@ -1,35 +1,40 @@
 import FeatureCard from "../components/FeatureCard";
 import PageHero from "../components/PageHero";
 
-const cards = [
-  {
-    title: "Frontend foundation",
-    text: "Routing, layout, and starter screens are in place so feature work can start without revisiting the shell.",
-  },
-  {
-    title: "Backend-ready structure",
-    text: "This app now targets a Django backend with planning APIs and tracking flows split into dedicated backend modules.",
-  },
-  {
-    title: "Feature-based growth",
-    text: "Program discovery, shortlisting, planning, and application tracking can expand as isolated frontend modules.",
-  },
-];
+function buildCards(name) {
+  return [
+    {
+      title: "Discover and shortlist",
+      text: `${name}, start by browsing programs, filtering them against your constraints, and narrowing the list into serious options.`,
+    },
+    {
+      title: "Track real applications",
+      text: "Applications, timeline, and documents are already implemented for applicants and should now sit behind applicant login only.",
+    },
+    {
+      title: "Generate plans",
+      text: "Planning can turn your current profile and applications into milestone-based next steps from one workspace.",
+    },
+  ];
+}
 
-export default function DashboardPage() {
+export default function DashboardPage({ currentUser }) {
+  const name = currentUser?.full_name?.split(" ")[0] || "Applicant";
+  const cards = buildCards(name);
+
   return (
     <>
       <PageHero
-        eyebrow="Frontend Base"
+        eyebrow="Applicant Home"
         title={
           <>
-            A React shell for <span className="atlas-wordmark bungee-regular">Atlas</span>
+            Welcome back, <span className="atlas-wordmark bungee-regular">{name}</span>
           </>
         }
-        summary="Use this frontend with the Django backend to build study-abroad planning, requirement tracking, discovery, and deadline-aware application workflows."
+        summary="This is the applicant workspace. Discovery, shortlist, compare, applications, planning, and profile management now sit behind the applicant login instead of being exposed on the public landing view."
         actions={[
-          { label: "Explore discovery", href: "/discovery", variant: "button" },
-          { label: "Open planning", href: "/planning", variant: "button button-secondary" },
+          { label: "Open applications", href: "/applications", variant: "button" },
+          { label: "Go to planning", href: "/planning", variant: "button button-secondary" },
         ]}
       />
 

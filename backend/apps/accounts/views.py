@@ -10,6 +10,7 @@ from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
+from .auth import SESSION_USER_KEY, get_session_account
 from .models import AccountProfile, RecruiterProfile, StudentProfile, UserRole
 
 User = get_user_model()
@@ -31,7 +32,6 @@ ALLOWED_TARGET_DEGREES = {
     "Postdoctoral",
     "Other",
 }
-SESSION_USER_KEY = "profile_user_id"
 PHOTO_MAX_BYTES = 5 * 1024 * 1024
 
 
@@ -111,6 +111,13 @@ def _validate_student_payload(body: dict):
 
 def _validate_recruiter_payload(body: dict):
     missing = [key for key in ("email", "full_name", "role", "university_name") if not body.get(key)]
+    if missing:
+        return JsonResponse({"detail": f"Missing required fields: {', '.join(missing)}"}, status=400)
+    return None
+
+
+def _validate_admin_payload(body: dict):
+    missing = [key for key in ("email", "full_name", "role") if not body.get(key)]
     if missing:
         return JsonResponse({"detail": f"Missing required fields: {', '.join(missing)}"}, status=400)
     return None
@@ -232,6 +239,47 @@ def api_recruiter_onboarding(request):
     return JsonResponse(_serialize_user(user, account), status=201)
 
 
+@csrf_exempt
+def api_admin_onboarding(request):
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+
+    body = _json_body(request)
+    role_error = _validate_role(UserRole.ADMIN, body.get("role"))
+    if role_error:
+        return role_error
+
+    payload_error = _validate_admin_payload(body)
+    if payload_error:
+        return payload_error
+
+    email = _normalize_email(body.get("email"))
+    if User.objects.filter(email=email).exists():
+        return JsonResponse({"detail": "Email already exists"}, status=409)
+
+    first_name, last_name = _split_name(body["full_name"])
+
+    try:
+        with transaction.atomic():
+            user = User.objects.create(
+                username=email,
+                email=email,
+                first_name=first_name,
+                last_name=last_name,
+            )
+            account = AccountProfile.objects.create(
+                user=user,
+                role=UserRole.ADMIN,
+                full_name=body["full_name"].strip(),
+            )
+    except IntegrityError:
+        return JsonResponse({"detail": "Unable to create user"}, status=400)
+
+    _set_session_user(request, user.id)
+    account = AccountProfile.objects.select_related("user").get(user=user)
+    return JsonResponse(_serialize_user(user, account), status=201)
+
+
 def _get_account_by_user_id(user_id: int) -> AccountProfile | None:
     return (
         AccountProfile.objects.select_related(
@@ -269,10 +317,18 @@ def _clear_session_user(request):
 
 
 def _account_from_session(request) -> AccountProfile | None:
-    user_id = request.session.get(SESSION_USER_KEY)
-    if not user_id:
-        return None
-    return _get_account_by_user_id(int(user_id))
+    return get_session_account(request)
+
+
+def _ensure_profile_access(request, user_id: int):
+    session_account = _account_from_session(request)
+    if not session_account:
+        return None, JsonResponse({"detail": "Not authenticated"}, status=401)
+
+    if session_account.role != UserRole.ADMIN and session_account.user_id != user_id:
+        return None, JsonResponse({"detail": "Access denied"}, status=403)
+
+    return session_account, None
 
 
 def _update_profile(account: AccountProfile, body: dict):
@@ -311,7 +367,7 @@ def _update_profile(account: AccountProfile, body: dict):
                 return JsonResponse({"detail": degree_error}, status=400)
             profile.target_degrees = target_degrees
         profile.save()
-    else:
+    elif account.role == UserRole.RECRUITER:
         profile = account.recruiter_profile
         for field in ("university_name", "job_title", "department"):
             if field in body:
@@ -326,6 +382,10 @@ def _update_profile(account: AccountProfile, body: dict):
 
 @csrf_exempt
 def api_profile_by_user(request, user_id: int):
+    _, access_error = _ensure_profile_access(request, user_id)
+    if access_error:
+        return access_error
+
     account = _get_account_by_user_id(user_id)
     if not account:
         return JsonResponse({"detail": "Profile not found"}, status=404)
@@ -348,9 +408,15 @@ def api_profile_by_email(request, email: str):
     if request.method != "GET":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
 
+    session_account = _account_from_session(request)
+    if not session_account:
+        return JsonResponse({"detail": "Not authenticated"}, status=401)
+
     account = _get_account_by_email(email)
     if not account:
         return JsonResponse({"detail": "Profile not found"}, status=404)
+    if session_account.role != UserRole.ADMIN and session_account.user_id != account.user_id:
+        return JsonResponse({"detail": "Access denied"}, status=403)
     return JsonResponse(_serialize_user(account.user, account))
 
 
@@ -358,6 +424,10 @@ def api_profile_by_email(request, email: str):
 def api_profile_photo(request, user_id: int):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
+
+    _, access_error = _ensure_profile_access(request, user_id)
+    if access_error:
+        return access_error
 
     account = _get_account_by_user_id(user_id)
     if not account:

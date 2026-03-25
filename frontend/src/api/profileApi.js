@@ -32,6 +32,13 @@ export function createRecruiterOnboarding(payload) {
   });
 }
 
+export function createAdminOnboarding(payload) {
+  return fetchJson("/api/onboarding/admin", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function login(payload) {
   return fetchJson("/api/auth/login", {
     method: "POST",

@@ -1,17 +1,12 @@
-import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 
-const THEME_STORAGE_KEY = "atlas-theme";
+function formatRoleLabel(role) {
+  if (!role) return "User";
+  return role.charAt(0).toUpperCase() + role.slice(1);
+}
 
-export default function MainLayout({ routes }) {
-  const [theme, setTheme] = useState(() => {
-    return window.localStorage.getItem(THEME_STORAGE_KEY) || "bright";
-  });
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  }, [theme]);
+export default function MainLayout({ routes, currentUser, theme, onToggleTheme, onLogout }) {
+  const displayName = currentUser?.full_name || currentUser?.email || "Signed-in user";
 
   return (
     <div className="app-shell">
@@ -38,10 +33,21 @@ export default function MainLayout({ routes }) {
             ))}
           </nav>
 
+          <div className="header-session">
+            <div className="header-session-copy">
+              <span className="header-session-role">{formatRoleLabel(currentUser?.role)}</span>
+              <strong>{displayName}</strong>
+            </div>
+
+            <button type="button" className="button button-secondary header-logout" onClick={onLogout}>
+              Log Out
+            </button>
+          </div>
+
           <button
             type="button"
             className="theme-toggle"
-            onClick={() => setTheme((currentTheme) => (currentTheme === "bright" ? "dark" : "bright"))}
+            onClick={onToggleTheme}
             aria-label={`Switch to ${theme === "bright" ? "dark" : "bright"} theme`}
           >
             <span className="theme-toggle-label">{theme === "bright" ? "Bright" : "Dark"}</span>
