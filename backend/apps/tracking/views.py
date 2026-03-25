@@ -5,10 +5,13 @@ from datetime import date
 from pathlib import Path
 from time import time_ns
 
+from django.conf import settings
 from django.http import Http404, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
 
+from apps.accounts.auth import require_role
+from apps.accounts.models import UserRole
 from config.page_data import APP_NAME, APP_TAGLINE, PAGES, build_nav
 
 from .models import ApplicationStatus, MilestoneStatus, Program
@@ -50,6 +53,18 @@ def _base_context(slug: str) -> dict:
     }
 
 
+def _frontend_url(path: str = "/") -> str:
+    return f"{settings.FRONTEND_APP_URL.rstrip('/')}{path}"
+
+
+def _get_student_user(request):
+    ensure_demo_data()
+    account, error = require_role(request, UserRole.STUDENT)
+    if error:
+        return None, error
+    return account.user, None
+
+
 def _json_body(request) -> dict:
     if not request.body:
         return {}
@@ -69,45 +84,29 @@ def _due_date_info(due_value):
 
 
 def discovery_page(request):
-    user = ensure_demo_data()
-    programs = list_programs()
-    shortlisted_ids = set(program.id for program in list_shortlisted_programs(user))
-    context = _base_context("discovery")
-    context.update({"programs": programs, "shortlisted_ids": shortlisted_ids})
-    return render(request, "discovery.html", context)
+    return redirect(_frontend_url("/discovery"))
 
 
 def applications_page(request):
-    user = ensure_demo_data()
-    shortlisted = list_shortlisted_programs(user)
-    applications = list_applications(user)
-    available_to_add = list_programs_not_in_shortlist(user)
-    context = _base_context("applications")
-    context.update({"shortlisted": shortlisted, "applications": applications, "available_to_add": available_to_add})
-    return render(request, "applications.html", context)
+    return redirect(_frontend_url("/applications"))
 
 
 def timeline_page(request):
-    user = ensure_demo_data()
-    selected_id = request.GET.get("app")
-    applications = list_applications(user)
-    selected_application = get_application(user, int(selected_id)) if selected_id else None
-    context = _base_context("timeline")
-    context.update({"applications": applications, "selected_application": selected_application})
-    return render(request, "timeline.html", context)
+    app_id = request.GET.get("app")
+    suffix = f"?app={app_id}" if app_id else ""
+    return redirect(_frontend_url(f"/timeline{suffix}"))
 
 
 def documents_page(request):
-    user = ensure_demo_data()
-    documents = list_documents(user)
-    applications = list_applications(user)
-    context = _base_context("documents")
-    context.update({"documents": documents, "applications": applications})
-    return render(request, "documents.html", context)
+    app_id = request.GET.get("app")
+    suffix = f"?app={app_id}" if app_id else ""
+    return redirect(_frontend_url(f"/documents{suffix}"))
 
 
 def application_documents_fragment(request, app_id: int):
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     application = get_application(user, app_id)
     if not application:
         raise Http404("Application not found")
@@ -119,7 +118,9 @@ def api_applications_overview(request):
     """Return shortlisted programs, available to add, and applications for the React frontend."""
     if request.method != "GET":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     shortlisted = list(
         Program.objects.filter(shortlist_items__user=user)
         .exclude(applications__user=user)
@@ -159,7 +160,9 @@ def api_application_detail(request, app_id: int):
     """Return full application with program, milestones, tasks for the React frontend."""
     if request.method != "GET":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     application = get_application(user, app_id)
     if not application:
         return JsonResponse({"detail": "Not found"}, status=404)
@@ -212,7 +215,9 @@ def api_timeline_overview(request):
     """Return applications list and optionally selected application for timeline tab."""
     if request.method != "GET":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     app_id = request.GET.get("app")
     applications = list_applications(user)
 
@@ -285,7 +290,9 @@ def api_timeline_overview(request):
 def api_add_to_shortlist(request):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     body = _json_body(request)
     created = add_to_shortlist(user, int(body["program_id"]))
     return JsonResponse({"added": created})
@@ -295,7 +302,9 @@ def api_add_to_shortlist(request):
 def api_remove_from_shortlist(request, program_id: int):
     if request.method != "DELETE":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     removed = remove_from_shortlist(user, program_id)
     return JsonResponse({"removed": removed})
 
@@ -304,7 +313,9 @@ def api_remove_from_shortlist(request, program_id: int):
 def api_create_application(request):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     body = _json_body(request)
     program_id = body.get("program_id")
     program_data = body.get("program")
@@ -342,7 +353,9 @@ def api_create_application(request):
 def api_update_application_status(request, app_id: int):
     if request.method != "PATCH":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     body = _json_body(request)
     status = body.get("status", "")
     if status not in ApplicationStatus.values:
@@ -357,7 +370,9 @@ def api_update_application_status(request, app_id: int):
 def api_update_milestone_status(request, milestone_id: int):
     if request.method != "PATCH":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     body = _json_body(request)
     status = body.get("status", "")
     if status not in MilestoneStatus.values:
@@ -372,7 +387,9 @@ def api_update_milestone_status(request, milestone_id: int):
 def api_toggle_task(request, task_id: int):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     task = toggle_task(user, task_id)
     if not task:
         return JsonResponse({"message": "Task not found"}, status=404)
@@ -390,7 +407,9 @@ def api_toggle_task(request, task_id: int):
 def api_create_document(request):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     upload = request.FILES.get("file")
     doc_type = (request.POST.get("doc_type") or "other").strip().lower()
     label = request.POST.get("label") or None
@@ -406,7 +425,9 @@ def api_create_document(request):
 def api_add_document_version(request, doc_id: int):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     upload = request.FILES.get("file")
     notes = request.POST.get("notes") or None
     if not upload:
@@ -422,7 +443,9 @@ def api_add_document_version(request, doc_id: int):
 @csrf_exempt
 def api_document_version_detail(request, doc_id: int, version_id: int):
     """PATCH: rename file_name. DELETE: remove version (not if last)."""
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     if request.method == "PATCH":
         body = _json_body(request)
         file_name = body.get("file_name")
@@ -445,7 +468,9 @@ def api_upload_document_to_application(request, app_id: int):
     """Upload file: if doc_type exists (case-insensitive), add version; else create new document."""
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     application = get_application(user, app_id)
     if not application:
         return JsonResponse({"detail": "Application not found"}, status=404)
@@ -480,7 +505,9 @@ def api_upload_document_to_application(request, app_id: int):
 @csrf_exempt
 def api_application_documents(request, app_id: int):
     """GET: list documents for application. POST: map existing document to application."""
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     application = get_application(user, app_id)
     if not application:
         return JsonResponse({"detail": "Not found"}, status=404)
@@ -543,6 +570,8 @@ def api_application_documents(request, app_id: int):
 def api_unmap_document(request, app_id: int, mapping_id: int):
     if request.method != "DELETE":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
-    user = ensure_demo_data()
+    user, error = _get_student_user(request)
+    if error:
+        return error
     removed = unmap_document_from_application(user, mapping_id)
     return JsonResponse({"removed": removed, "application_id": app_id})

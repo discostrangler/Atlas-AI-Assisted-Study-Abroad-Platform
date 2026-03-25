@@ -5,6 +5,8 @@ import json
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
+from apps.accounts.auth import require_role
+from apps.accounts.models import UserRole
 from .services import (
     PlanningConfigError,
     PlanningGenerationError,
@@ -14,7 +16,15 @@ from .services import (
 )
 
 
+def _require_student(request):
+    _, error = require_role(request, UserRole.STUDENT)
+    return error
+
+
 def planning_overview(_request):
+    error = _require_student(_request)
+    if error:
+        return error
     return JsonResponse(build_planning_overview())
 
 
@@ -22,6 +32,9 @@ def planning_overview(_request):
 def generate_plan(request):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
+    error = _require_student(request)
+    if error:
+        return error
     payload = json.loads(request.body.decode("utf-8") or "{}")
     try:
         return JsonResponse(generate_personalized_plan(payload["application_id"], payload.get("pace", "balanced")))
@@ -34,6 +47,9 @@ def generate_plan(request):
 
 
 def export_plan(request):
+    error = _require_student(request)
+    if error:
+        return error
     application_id = request.GET.get("application_id", "")
     pace = request.GET.get("pace", "balanced")
     try:

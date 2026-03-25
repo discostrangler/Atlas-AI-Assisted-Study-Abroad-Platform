@@ -1,33 +1,24 @@
 """Base Django views for the migrated backend."""
 from __future__ import annotations
 
-from django.http import Http404, JsonResponse
-from django.shortcuts import render
+from django.conf import settings
+from django.http import JsonResponse
+from django.shortcuts import redirect
 
-from .page_data import APP_NAME, APP_TAGLINE, PAGES, build_nav
+TAB_REDIRECTS = {
+    "planning": "/planning",
+}
 
-
-def _base_context(slug: str) -> dict:
-    page = PAGES[slug]
-    nav = build_nav()
-    return {
-        "app_name": APP_NAME,
-        "app_tagline": APP_TAGLINE,
-        "page": page,
-        "page_slug": slug,
-        "nav": nav,
-        "feature_pages": [item for item in nav if item["slug"] != "dashboard"],
-    }
+def _frontend_url(path: str = "/") -> str:
+    return f"{settings.FRONTEND_APP_URL.rstrip('/')}{path}"
 
 
 def home(request):
-    return render(request, "page.html", _base_context("dashboard"))
+    return redirect(_frontend_url("/"))
 
 
 def tab_page(request, slug: str):
-    if slug not in PAGES or slug in {"applications", "timeline", "documents", "discovery"}:
-        raise Http404("Page not found")
-    return render(request, "page.html", _base_context(slug))
+    return redirect(_frontend_url(TAB_REDIRECTS.get(slug, "/")))
 
 
 def healthz(_request):

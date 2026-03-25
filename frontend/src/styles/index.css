@@ -31,6 +31,56 @@
   margin-top: 1rem;
 }
 
+.auth-shell-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(360px, 0.9fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.auth-hero,
+.auth-panel,
+.session-card {
+  min-height: 100%;
+}
+
+.session-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+}
+
+.session-card {
+  width: min(620px, 100%);
+}
+
+.placeholder-stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.placeholder-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.placeholder-row {
+  align-items: start;
+}
+
+.placeholder-note {
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  padding: 0.9rem 1rem;
+  background: color-mix(in srgb, var(--bg-primary) 92%, var(--brand-soft) 8%);
+}
+
+.placeholder-note p {
+  margin: 0.35rem 0 0;
+  color: var(--text-muted);
+}
+
 .profile-auth-switch,
 .profile-auth-switch-inline {
   display: inline-flex;
@@ -204,6 +254,28 @@
   max-width: 260px;
 }
 
+.profile-header-row,
+.profile-actions-row,
+.profile-footer-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.profile-header-row {
+  justify-content: space-between;
+}
+
+.profile-header-row h2 {
+  margin: 0;
+}
+
+.profile-footer-row {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
 :root {
   font-family: "Segoe UI", sans-serif;
   line-height: 1.5;
@@ -342,6 +414,38 @@ a {
   flex-wrap: wrap;
   gap: 0.75rem;
   min-width: 0;
+}
+
+.header-session {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.35rem 0.45rem 0.35rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-primary) 84%, var(--bg-soft) 16%);
+}
+
+.header-session-copy {
+  display: grid;
+  min-width: 0;
+}
+
+.header-session-copy strong {
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+
+.header-session-role {
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.header-logout {
+  min-width: auto;
+  white-space: nowrap;
 }
 
 .nav-link {
@@ -2734,6 +2838,10 @@ a.button {
     padding-top: 0.5rem;
   }
 
+  .auth-shell-grid {
+    grid-template-columns: 1fr;
+  }
+
   .site-header {
     align-items: flex-start;
     flex-direction: column;
@@ -2743,6 +2851,12 @@ a.button {
     width: 100%;
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .header-session {
+    width: 100%;
+    justify-content: space-between;
+    border-radius: 18px;
   }
 
   .page-hero {
