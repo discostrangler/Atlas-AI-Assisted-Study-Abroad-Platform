@@ -1,6 +1,7 @@
 """Django ORM service layer for tracking workflows."""
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
@@ -29,6 +30,12 @@ DEFAULT_MILESTONES = {
     "Submission": ["Submit application", "Pay fees", "Send documents"],
     "Decision": ["Track decision", "Accept or decline offer"],
 }
+MILESTONE_DUE_DAY_OFFSETS = [14, 28, 42, 56]
+
+
+def milestone_due_date_for_order(base_dt, order: int):
+    idx = order if 0 <= order < len(MILESTONE_DUE_DAY_OFFSETS) else len(MILESTONE_DUE_DAY_OFFSETS) - 1
+    return base_dt + timedelta(days=MILESTONE_DUE_DAY_OFFSETS[idx])
 
 
 def get_demo_user():
@@ -62,8 +69,14 @@ def ensure_demo_data():
     for program in Program.objects.order_by("id")[:2]:
         application, created = Application.objects.get_or_create(user=user, program=program)
         if created:
+            base_dt = application.created_at or timezone.now()
             for order, (name, task_names) in enumerate(DEFAULT_MILESTONES.items()):
-                milestone = Milestone.objects.create(application=application, name=name, order=order)
+                milestone = Milestone.objects.create(
+                    application=application,
+                    name=name,
+                    order=order,
+                    due_date=milestone_due_date_for_order(base_dt, order),
+                )
                 for task_order, task_name in enumerate(task_names):
                     Task.objects.create(milestone=milestone, name=task_name, order=task_order)
 
@@ -126,8 +139,14 @@ def create_application(user, program_id: int):
     if Application.objects.filter(user=user, program_id=program_id).exists():
         raise ValueError("Application for this program already exists")
     application = Application.objects.create(user=user, program_id=program_id)
+    base_dt = application.created_at or timezone.now()
     for order, (name, task_names) in enumerate(DEFAULT_MILESTONES.items()):
-        milestone = Milestone.objects.create(application=application, name=name, order=order)
+        milestone = Milestone.objects.create(
+            application=application,
+            name=name,
+            order=order,
+            due_date=milestone_due_date_for_order(base_dt, order),
+        )
         for task_order, task_name in enumerate(task_names):
             Task.objects.create(milestone=milestone, name=task_name, order=task_order)
     return application
