@@ -1541,6 +1541,11 @@ a.button {
   margin-top: 0.5rem;
 }
 
+.planner-actions-inline {
+  flex-direction: row;
+  align-items: center;
+}
+
 .reason-card-muted {
   border-style: dashed;
 }
@@ -1559,6 +1564,152 @@ a.button {
 
 .timeline-copy h4 {
   margin: 0;
+}
+
+.timeline-item-editable {
+  align-items: flex-start;
+}
+
+.timeline-copy-editable {
+  flex: 1 1 auto;
+}
+
+.plan-edit-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+
+.plan-edit-grid label,
+.plan-edit-block {
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.plan-edit-block {
+  margin-top: 0.85rem;
+}
+
+.plan-title-input {
+  min-height: 4.5rem;
+  padding: 1rem 1.15rem;
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.25;
+  resize: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.plan-item-meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-top: 0.15rem;
+}
+
+.plan-category-pill {
+  align-self: center;
+}
+
+.plan-date-field {
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: min(100%, 220px);
+}
+
+.plan-edit-block textarea {
+  min-height: 110px;
+  padding: 0.85rem 1rem;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  resize: vertical;
+  font: inherit;
+}
+
+.plan-item-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 0.85rem;
+}
+
+.plan-item-delete {
+  min-width: 110px;
+}
+
+.planner-assistant {
+  display: grid;
+  gap: 1rem;
+}
+
+.planner-assistant-thread {
+  display: grid;
+  gap: 0.85rem;
+  max-height: 720px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.assistant-message {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+}
+
+.assistant-message-assistant {
+  background: var(--bg-secondary);
+  border-left: 4px solid rgba(109, 40, 217, 0.35);
+}
+
+.assistant-message-user {
+  background: linear-gradient(135deg, rgba(109, 40, 217, 0.12), rgba(147, 51, 234, 0.08));
+  border-left: 4px solid rgba(14, 165, 233, 0.35);
+}
+
+.assistant-message-error {
+  background: rgba(254, 242, 242, 0.95);
+  border-left: 4px solid rgba(220, 38, 38, 0.45);
+}
+
+:root[data-theme="dark"] .assistant-message-error {
+  background: rgba(127, 29, 29, 0.18);
+}
+
+.assistant-message-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.assistant-message p {
+  margin: 0;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+
+.planner-assistant-form {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.planner-empty-compact {
+  margin-top: 0;
 }
 
 /* ---- Applications page: Split Screen + Glassmorphism + Gradient Cards ---- */
@@ -1672,8 +1823,14 @@ a.button {
   .plan-summary,
   .requirement-row,
   .deadline-item,
-  .timeline-item {
+  .timeline-item,
+  .plan-item-footer,
+  .plan-item-meta-row {
     flex-direction: column;
+  }
+
+  .plan-edit-grid {
+    grid-template-columns: 1fr;
   }
 }
 
