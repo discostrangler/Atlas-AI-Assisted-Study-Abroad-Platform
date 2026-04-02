@@ -33,3 +33,22 @@ class RecruiterProfile(models.Model):
     job_title = models.CharField(max_length=255, blank=True)
     department = models.CharField(max_length=255, blank=True)
     work_email = models.EmailField(blank=True)
+
+
+class RecruiterApplicationDetail(models.Model):
+    """Recruiter-managed program / application requirement details (text + optional attachment)."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="recruiter_application_details")
+    title = models.CharField(max_length=255)
+    program_name = models.CharField(max_length=255, blank=True)
+    body = models.TextField(blank=True)
+    attachment = models.FileField(upload_to="recruiter_application_details/", blank=True, null=True)
+    attachment_original_name = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.user_id})"
