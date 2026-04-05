@@ -114,7 +114,9 @@ function recruiterRoutes(currentUser) {
       element: <RecruiterMyListingsPage />,
     },
     {
-      path: "/programs",
+      path: "/programs/:listingId",
+      navTo: "/programs/new",
+      navMatchPrefix: "/programs",
       label: "Listing editor",
       element: <RecruiterProgramSettingsPage currentUser={currentUser} />,
     },
@@ -381,6 +383,7 @@ export default function App() {
         {currentUser.role === "student" ? <Route path="/documents" element={<DocumentsRedirect />} /> : null}
         {currentUser.role === "recruiter" ? (
           <>
+            <Route path="/programs" element={<Navigate to="/programs/new" replace />} />
             <Route path="/application-details" element={<RecruiterApplicationDetailsPage currentUser={currentUser} />} />
             <Route path="/inbox/:applicationId" element={<RecruiterApplicantDetailPage />} />
           </>

@@ -36,7 +36,7 @@ export default function RecruiterDashboardPage({ currentUser }) {
         <Link to="/listings" className="rdb-quicklink">
           My listings
         </Link>
-        <Link to="/programs" className="rdb-quicklink">
+        <Link to="/programs/new" className="rdb-quicklink">
           Listing editor
         </Link>
         <Link to="/inbox" className="rdb-quicklink">

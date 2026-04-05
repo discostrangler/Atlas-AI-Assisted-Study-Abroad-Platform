@@ -1,6 +1,8 @@
-import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import RecruiterApplicationDetailsSection from "../components/RecruiterApplicationDetailsSection";
+import { getInitialListingForm } from "../data/listingFormDefaults";
+import { parseListingFromFreeText } from "../utils/listingTextParse";
 
 const TABS = [
   { id: "program-info", label: "Program Info" },
@@ -27,25 +29,46 @@ function LabelWithReq({ children, required }) {
   );
 }
 
-function RubricBar({ label, pct }) {
+function RubricBar({ label, pct, onPctChange }) {
   return (
     <div className="rps-rubric-row">
       <span className="rps-rubric-label">{label}</span>
       <div className="rps-rubric-track" role="presentation">
         <div className="rps-rubric-fill" style={{ width: `${pct}%` }} />
       </div>
+      <input
+        className="rps-rubric-input"
+        type="number"
+        min={0}
+        max={100}
+        value={pct}
+        onChange={(e) => onPctChange(Number(e.target.value))}
+        aria-label={`${label} weight percent`}
+      />
       <span className="rps-rubric-pct">{pct}%</span>
     </div>
   );
 }
 
 export default function RecruiterProgramSettingsPage({ currentUser }) {
+  const { listingId } = useParams();
+  const [form, setForm] = useState(() => getInitialListingForm(listingId));
+  const [pasteBox, setPasteBox] = useState("");
   const [activeTab, setActiveTab] = useState("program-info");
   const refProgramInfo = useRef(null);
   const refRequirements = useRef(null);
   const refDocuments = useRef(null);
   const refQuestions = useRef(null);
   const refReview = useRef(null);
+
+  useEffect(() => {
+    setForm(getInitialListingForm(listingId));
+    setPasteBox("");
+  }, [listingId]);
+
+  const isNew = !listingId || listingId === "new";
+  const dept = currentUser?.profile?.department || "EECS Department";
+  const school = currentUser?.profile?.university_name || "School of Engineering";
 
   const scrollMap = {
     "program-info": refProgramInfo,
@@ -60,24 +83,89 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
     scrollMap[id]?.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  const dept = currentUser?.profile?.department || "EECS Department";
-  const school = currentUser?.profile?.university_name || "School of Engineering";
+  function setField(key) {
+    return (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  }
+
+  function applyParsedPaste() {
+    const patch = parseListingFromFreeText(pasteBox);
+    const keys = Object.keys(patch);
+    if (keys.length === 0) {
+      window.alert("No fields could be inferred. Try pasting a program brochure or bullet list with GPA, TOEFL, deadlines, or a URL.");
+      return;
+    }
+    setForm((f) => ({ ...f, ...patch }));
+    window.alert(`Filled ${keys.length} field(s): ${keys.join(", ")}. Review and edit below.`);
+  }
+
+  async function onImportFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.type === "application/pdf") {
+      window.alert(
+        "Automatic PDF parsing is not enabled in the browser yet. Open the PDF, copy the text, and paste it into the box above, then click “Parse & fill fields”. A future version could add server-side PDF text extraction only—still rule-based, no autonomous agents.",
+      );
+      return;
+    }
+    try {
+      const text = await file.text();
+      setPasteBox(text);
+    } catch {
+      window.alert("Could not read this file as text. Try a .txt file or paste from a PDF.");
+    }
+  }
+
+  const statusPill =
+    form.listingStatus === "live"
+      ? "Live — accepting applications"
+      : form.listingStatus === "draft"
+        ? "Draft — not visible to applicants"
+        : "Closed";
 
   return (
     <div className="rps-page">
       <nav className="rps-breadcrumb" aria-label="Breadcrumb">
         <Link to="/listings">My listings</Link>
         <span className="rps-breadcrumb-sep">›</span>
-        <span>Listing editor</span>
+        <span>{isNew ? "New listing" : "Edit listing"}</span>
       </nav>
+
+      <section className="rps-panel rps-import-panel" aria-label="Import from text">
+        <h2 className="rps-section-title">Paste or upload text</h2>
+        <p className="rps-help">
+          Paste a brochure, website copy, or bullet list. This screen uses deterministic pattern matching only—no agents, no autonomous tools. For PDFs, copy text out
+          manually for now; later we can add plain text extraction on the server and keep the same rule-based parser.
+        </p>
+        <textarea
+          className="rps-textarea rps-import-textarea"
+          rows={5}
+          placeholder="Paste program description, deadlines, GPA minimums, English scores, fee amounts, or a URL…"
+          value={pasteBox}
+          onChange={(e) => setPasteBox(e.target.value)}
+        />
+        <div className="rps-import-actions">
+          <button type="button" className="button" onClick={applyParsedPaste}>
+            Parse &amp; fill fields
+          </button>
+          <label className="button button-secondary rps-file-label">
+            Upload .txt
+            <input type="file" accept=".txt,text/plain" className="rps-file-input-hidden" onChange={onImportFile} />
+          </label>
+          <label className="button button-secondary rps-file-label">
+            Choose PDF
+            <input type="file" accept=".pdf,application/pdf" className="rps-file-input-hidden" onChange={onImportFile} />
+          </label>
+        </div>
+      </section>
 
       <header className="rps-header">
         <div className="rps-header-main">
-          <h1 className="rps-title">Ph.D. Program — Computer Science</h1>
+          <h1 className="rps-title">{form.programTitle || "Untitled program"}</h1>
           <p className="rps-subtitle">
             {school} · {dept}
           </p>
-          <span className="rps-status-pill">Live — accepting applications</span>
+          <span className="rps-status-pill">{statusPill}</span>
         </div>
       </header>
 
@@ -103,237 +191,117 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
             <div className="rps-field-grid">
               <label className="rps-field">
                 Program title
-                <input className="rps-input" readOnly defaultValue="Ph.D. in Computer Science" />
+                <input className="rps-input" value={form.programTitle} onChange={setField("programTitle")} />
               </label>
               <label className="rps-field">
                 Degree level
-                <input className="rps-input" readOnly defaultValue="Ph.D." />
+                <input className="rps-input" value={form.degreeLevel} onChange={setField("degreeLevel")} />
               </label>
               <label className="rps-field">
                 Entry term
-                <input className="rps-input" readOnly defaultValue="Fall 2026" />
+                <input className="rps-input" value={form.entryTerm} onChange={setField("entryTerm")} />
               </label>
             </div>
             <label className="rps-field rps-field--block">
               Program description
-              <textarea
-                className="rps-textarea"
-                readOnly
-                rows={5}
-                defaultValue="Doctoral training emphasizing rigorous foundations and research leadership. Students join faculty-led groups across AI/ML, systems, theory, and interdisciplinary areas. Funding typically includes RA/TA support subject to satisfactory progress."
-              />
+              <textarea className="rps-textarea" rows={5} value={form.programDescription} onChange={setField("programDescription")} />
             </label>
             <label className="rps-field rps-field--block">
               Research areas / focus (tags)
-              <input
-                className="rps-input"
-                readOnly
-                defaultValue="Artificial Intelligence, Machine Learning, NLP, Systems, Computer Vision, Theory"
-              />
+              <input className="rps-input" value={form.researchTags} onChange={setField("researchTags")} />
             </label>
             <label className="rps-field rps-field--block">
               Program website URL
-              <input className="rps-input" readOnly type="url" defaultValue="https://www.example.edu/cs/phd" />
+              <input className="rps-input" type="url" value={form.websiteUrl} onChange={setField("websiteUrl")} />
             </label>
           </section>
 
           <div ref={refRequirements} className="rps-requirements-wrap">
             <section className="rps-section rps-panel" id="rps-requirements">
               <h2 className="rps-section-title">Eligibility requirements</h2>
-              <p className="rps-help">
-                Aligned with common Stanford- and Harvard GSAS-style wording: prior degree, field background, quantitative expectations, and English proficiency.
-              </p>
+              <p className="rps-help">Prior degree, field background, tests, and English proficiency.</p>
               <div className="rps-field-grid">
                 <label className="rps-field">
                   Prior degree required
-                  <input className="rps-input" readOnly defaultValue="Bachelor's or Master's" />
+                  <input className="rps-input" value={form.priorDegree} onChange={setField("priorDegree")} />
                 </label>
                 <label className="rps-field">
                   Acceptable majors / fields
-                  <input className="rps-input" readOnly defaultValue="CS, EE, Mathematics, Statistics, or closely related" />
+                  <input className="rps-input" value={form.acceptableMajors} onChange={setField("acceptableMajors")} />
                 </label>
               </div>
               <div className="rps-field-grid rps-field-grid--3">
                 <label className="rps-field">
                   Minimum GPA (4.0 scale)
-                  <input className="rps-input" readOnly defaultValue="3.5" />
+                  <input className="rps-input" value={form.minGpa} onChange={setField("minGpa")} />
                 </label>
                 <label className="rps-field">
                   GRE General
-                  <input className="rps-input" readOnly defaultValue="Optional — department does not require for 2026" />
+                  <input className="rps-input" value={form.greGeneral} onChange={setField("greGeneral")} />
                 </label>
                 <label className="rps-field">
                   GRE Subject
-                  <input className="rps-input" readOnly defaultValue="Not required" />
+                  <input className="rps-input" value={form.greSubject} onChange={setField("greSubject")} />
                 </label>
               </div>
               <div className="rps-field-grid">
                 <label className="rps-field">
                   TOEFL iBT minimum
-                  <input className="rps-input" readOnly defaultValue="100" />
+                  <input className="rps-input" value={form.toeflMin} onChange={setField("toeflMin")} />
                 </label>
                 <label className="rps-field">
                   IELTS Academic minimum
-                  <input className="rps-input" readOnly defaultValue="7.5" />
+                  <input className="rps-input" value={form.ieltsMin} onChange={setField("ieltsMin")} />
                 </label>
               </div>
               <label className="rps-field rps-field--block">
                 English proficiency exemption
-                <textarea
-                  className="rps-textarea"
-                  readOnly
-                  rows={2}
-                  defaultValue="Exemption may apply for applicants who have completed a full-time bachelor’s or higher degree at a U.S. institution or in certain English-medium programs; see graduate admissions policy."
-                />
+                <textarea className="rps-textarea" rows={2} value={form.englishExemption} onChange={setField("englishExemption")} />
               </label>
             </section>
 
             <section className="rps-section rps-panel" id="rps-deadlines">
               <h2 className="rps-section-title">Application deadlines</h2>
-              <ul className="rps-deadline-list">
-                <li>
-                  <strong>Round 1 — Early consideration:</strong> December 1, 2025
-                </li>
-                <li>
-                  <strong>Round 2 — Regular decision:</strong> January 15, 2026
-                </li>
-                <li className="rps-deadline-final">
-                  <strong>Final / hard deadline:</strong> March 1, 2026
-                </li>
-              </ul>
+              <p className="rps-help">One line per round or free-form notes.</p>
+              <textarea className="rps-textarea" rows={5} value={form.deadlinesText} onChange={setField("deadlinesText")} />
             </section>
           </div>
 
           <section ref={refDocuments} className="rps-section rps-panel" id="rps-documents">
             <h2 className="rps-section-title">Required documents</h2>
-            <p className="rps-help">
-              Transcript and letter policies follow practices published by Stanford and Harvard GSAS: <strong>unofficial</strong> transcripts only at
-              application; official transcripts after admission. Letters are submitted only by recommenders in the portal.
-            </p>
-
-            <ul className="rps-doc-list">
-              <li className="rps-doc-item">
-                <div className="rps-doc-head">
-                  <LabelWithReq required>Statement of purpose</LabelWithReq>
-                </div>
-                <p className="rps-doc-note">Typically 1–2 pages; research fit and faculty alignment.</p>
-              </li>
-              <li className="rps-doc-item">
-                <div className="rps-doc-head">
-                  <LabelWithReq required>CV / résumé</LabelWithReq>
-                </div>
-              </li>
-              <li className="rps-doc-item">
-                <div className="rps-doc-head">
-                  <LabelWithReq required>Unofficial transcripts</LabelWithReq>
-                </div>
-                <p className="rps-doc-note rps-doc-note--emphasis">
-                  Upload <strong>unofficial</strong> transcripts for all post-secondary institutions with your application.{" "}
-                  <strong>Official</strong> transcripts are required only <em>after</em> an offer of admission; do not mail official transcripts during initial
-                  review. (Harvard GSAS and Stanford graduate admissions publish this split clearly.)
-                </p>
-              </li>
-              <li className="rps-doc-item">
-                <div className="rps-doc-head">
-                  <LabelWithReq required>Letters of recommendation</LabelWithReq>
-                  <span className="rps-doc-meta">Exactly 3</span>
-                </div>
-                <p className="rps-doc-note rps-doc-note--emphasis">
-                  Three (3) letters are required. Recommenders must submit letters <strong>directly through the application portal</strong>; applicants may not
-                  upload or forward letters on behalf of recommenders.
-                </p>
-              </li>
-              <li className="rps-doc-item">
-                <div className="rps-doc-head">
-                  <LabelWithReq required={false}>Writing sample</LabelWithReq>
-                </div>
-                <p className="rps-doc-note">Optional unless applying to a track that specifies one.</p>
-              </li>
-              <li className="rps-doc-item">
-                <div className="rps-doc-head">
-                  <span className="rps-label-inline">
-                    <span>Diversity statement — Enriching the learning community</span>
-                    <ReqBadge variant="optional">Optional</ReqBadge>
-                  </span>
-                </div>
-                <p className="rps-doc-note">
-                  Optional essay used at Stanford and peer institutions to describe lived experience and contributions to an inclusive community.
-                </p>
-              </li>
-            </ul>
+            <p className="rps-help">Policy text shown to applicants; edit freely.</p>
+            <textarea className="rps-textarea" rows={12} value={form.documentsSectionText} onChange={setField("documentsSectionText")} />
           </section>
 
           <section ref={refQuestions} className="rps-section rps-panel" id="rps-questions">
             <h2 className="rps-section-title">Program-specific questions</h2>
-            <p className="rps-help">Experience and policy questions similar to Stanford’s application structure (research experience, faculty interest, integrity).</p>
-
-            <ul className="rps-q-list">
-              <li className="rps-q-item">
-                <div className="rps-q-head">
-                  <LabelWithReq required>Research experience</LabelWithReq>
-                  <span className="rps-q-type">Long answer</span>
-                </div>
-                <p className="rps-q-note">Describe prior research, your role, and outcomes (publications where applicable).</p>
-              </li>
-              <li className="rps-q-item">
-                <div className="rps-q-head">
-                  <LabelWithReq required>Faculty interest</LabelWithReq>
-                  <span className="rps-q-type">List up to 3 faculty</span>
-                </div>
-              </li>
-              <li className="rps-q-item">
-                <div className="rps-q-head">
-                  <LabelWithReq required={false}>Faculty contact</LabelWithReq>
-                  <span className="rps-q-type">Yes / No + optional text</span>
-                </div>
-              </li>
-              <li className="rps-q-item">
-                <div className="rps-q-head">
-                  <LabelWithReq required={false}>Publications, presentations, and posters</LabelWithReq>
-                  <span className="rps-q-type">Text + optional PDF</span>
-                </div>
-                <p className="rps-q-note">
-                  Mirrors Stanford’s experience section: list peer-reviewed papers, talks, workshop posters, and preprints relevant to your profile.
-                </p>
-              </li>
-              <li className="rps-q-item">
-                <div className="rps-q-head">
-                  <LabelWithReq required={false}>External fellowships</LabelWithReq>
-                  <span className="rps-q-type">Checkboxes + short text</span>
-                </div>
-                <p className="rps-q-note">
-                  Indicate if you are applying to <strong>Knight-Hennessy Scholars</strong>, <strong>NSF GRFP</strong>, or other named programs; brief context if
-                  applicable.
-                </p>
-              </li>
-              <li className="rps-q-item">
-                <div className="rps-q-head">
-                  <LabelWithReq required>Academic integrity disclosure</LabelWithReq>
-                  <span className="rps-q-type">Required attestation</span>
-                </div>
-                <p className="rps-q-note rps-doc-note--emphasis">
-                  Applicants must disclose prior academic probation, suspension, or related disciplinary action. This is a standard required integrity question on
-                  Stanford’s graduate application.
-                </p>
-              </li>
-            </ul>
+            <p className="rps-help">Describe essay prompts and question types.</p>
+            <textarea className="rps-textarea" rows={12} value={form.questionsSectionText} onChange={setField("questionsSectionText")} />
           </section>
 
           <section ref={refReview} className="rps-section rps-panel" id="rps-review">
             <h2 className="rps-section-title">Evaluation rubric (committee weighting)</h2>
-            <p className="rps-help">Illustrative weights for faculty review — adjust to your governance process.</p>
+            <p className="rps-help">Weights should sum to 100% for your process.</p>
             <div className="rps-rubric">
-              <RubricBar label="Research excellence & publications" pct={30} />
-              <RubricBar label="Statement of purpose" pct={20} />
-              <RubricBar label="Academic record (GPA + transcripts)" pct={20} />
-              <RubricBar label="Letters of recommendation" pct={15} />
-              <RubricBar label="Test scores (GRE / English)" pct={15} />
+              <RubricBar
+                label="Research excellence & publications"
+                pct={form.rubricResearch}
+                onPctChange={(n) => setForm((f) => ({ ...f, rubricResearch: n }))}
+              />
+              <RubricBar label="Statement of purpose" pct={form.rubricSop} onPctChange={(n) => setForm((f) => ({ ...f, rubricSop: n }))} />
+              <RubricBar
+                label="Academic record (GPA + transcripts)"
+                pct={form.rubricAcademic}
+                onPctChange={(n) => setForm((f) => ({ ...f, rubricAcademic: n }))}
+              />
+              <RubricBar label="Letters of recommendation" pct={form.rubricLor} onPctChange={(n) => setForm((f) => ({ ...f, rubricLor: n }))} />
+              <RubricBar label="Test scores (GRE / English)" pct={form.rubricTests} onPctChange={(n) => setForm((f) => ({ ...f, rubricTests: n }))} />
             </div>
           </section>
 
           <section className="rps-section rps-panel rps-panel--muted">
             <h2 className="rps-section-title">Supplemental postings (your uploads)</h2>
-            <p className="rps-help">PDFs or notes you publish in addition to this template (e.g. internal addenda).</p>
+            <p className="rps-help">PDFs or notes you publish in addition to this listing.</p>
             <RecruiterApplicationDetailsSection />
           </section>
         </div>
@@ -345,23 +313,33 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
               <tbody>
                 <tr>
                   <th scope="row">Application fee</th>
-                  <td>$105</td>
+                  <td>
+                    <input className="rps-input rps-input--inline" value={form.feeAmount} onChange={setField("feeAmount")} />
+                  </td>
                 </tr>
                 <tr>
                   <th scope="row">Fee waiver</th>
-                  <td>Yes — need-based (per policy)</td>
+                  <td>
+                    <input className="rps-input rps-input--inline" value={form.feeWaiver} onChange={setField("feeWaiver")} />
+                  </td>
                 </tr>
                 <tr>
                   <th scope="row">Funding</th>
-                  <td>Full (RA/TA typical)</td>
+                  <td>
+                    <input className="rps-input rps-input--inline" value={form.funding} onChange={setField("funding")} />
+                  </td>
                 </tr>
                 <tr>
-                  <th scope="row">Stipend (illustrative)</th>
-                  <td>$42,000 / yr</td>
+                  <th scope="row">Stipend</th>
+                  <td>
+                    <input className="rps-input rps-input--inline" value={form.stipend} onChange={setField("stipend")} />
+                  </td>
                 </tr>
                 <tr>
                   <th scope="row">Visibility</th>
-                  <td>Public catalog</td>
+                  <td>
+                    <input className="rps-input rps-input--inline" value={form.visibilityLabel} onChange={setField("visibilityLabel")} />
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -373,65 +351,39 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
               <li>
                 <strong>Admissions office</strong>
                 <br />
-                <a href="mailto:grad-admissions@example.edu">grad-admissions@example.edu</a>
+                <input className="rps-input rps-input--block" type="email" value={form.contactEmail} onChange={setField("contactEmail")} />
               </li>
               <li>
                 <strong>Director of Graduate Studies</strong>
                 <br />
-                Prof. A. Chen
+                <input className="rps-input rps-input--block" value={form.dgsName} onChange={setField("dgsName")} />
               </li>
               <li>
                 <strong>Program coordinator</strong>
                 <br />
-                See department directory
+                <input className="rps-input rps-input--block" value={form.coordinatorNote} onChange={setField("coordinatorNote")} />
               </li>
             </ul>
           </div>
 
           <div className="rps-widget">
             <h3 className="rps-widget-title">Key dates</h3>
-            <ul className="rps-key-dates">
-              <li>
-                <span>Portal opens</span>
-                <strong>Sept 1, 2025</strong>
-              </li>
-              <li className="rps-key-dates--alert">
-                <span>Hard deadline</span>
-                <strong>Mar 1, 2026</strong>
-              </li>
-              <li>
-                <span>Decisions (typical)</span>
-                <strong>Mar–Apr 2026</strong>
-              </li>
-              <li>
-                <span>Reply deadline (US)</span>
-                <strong>Apr 15, 2026</strong>
-              </li>
-            </ul>
+            <textarea className="rps-textarea rps-textarea--compact" rows={6} value={form.keyDatesText} onChange={setField("keyDatesText")} />
           </div>
 
           <div className="rps-widget rps-widget--compliance">
             <h3 className="rps-widget-title">Compliance & policies</h3>
+            <textarea className="rps-textarea rps-textarea--compact" rows={5} value={form.complianceIntro} onChange={setField("complianceIntro")} />
             <ul className="rps-compliance-list">
               <li>
                 <a href="https://www.stanford.edu/site/nondiscrimination/" target="_blank" rel="noreferrer">
-                  Nondiscrimination policy
-                </a>{" "}
-                — institutional statement of equal opportunity (typical Stanford-style link pattern).
-              </li>
-              <li>
-                <strong>April 15 Resolution</strong> — U.S. graduate programs commonly follow the Council of Graduate Schools resolution: admitted applicants have
-                until April 15 to accept funded offers without penalty from other CGS member institutions.
-              </li>
-              <li>
-                <strong>One application per cycle</strong> — Applicants may submit only one application to this Ph.D. program per admission cycle (duplicate or
-                concurrent applications may be withdrawn).
+                  Example nondiscrimination policy
+                </a>
               </li>
               <li>
                 <a href="https://www.harvard.edu/privacy-policy/" target="_blank" rel="noreferrer">
-                  Privacy policy
-                </a>{" "}
-                — how applicant data are handled (placeholder URL pattern).
+                  Example privacy policy
+                </a>
               </li>
             </ul>
           </div>

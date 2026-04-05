@@ -238,7 +238,7 @@ export default function RecruiterSettingsPage({ currentUser }) {
                 <Link to="/listings">My listings</Link>
               </li>
               <li>
-                <Link to="/programs">Listing editor</Link>
+                <Link to="/programs/new">Listing editor</Link>
               </li>
             </ul>
           </section>

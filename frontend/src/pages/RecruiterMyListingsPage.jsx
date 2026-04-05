@@ -74,8 +74,8 @@ export default function RecruiterMyListingsPage() {
             </button>
           ))}
         </div>
-        <Link to="/programs" className="button">
-          New / edit listing (form)
+        <Link to="/programs/new" className="button">
+          New listing
         </Link>
       </div>
 
@@ -132,7 +132,7 @@ export default function RecruiterMyListingsPage() {
                     </span>
                   </td>
                   <td className="rml-actions">
-                    <Link to="/programs" className="button button-secondary rml-btn-compact">
+                    <Link to={`/programs/${row.id}`} className="button button-secondary rml-btn-compact">
                       Edit
                     </Link>
                     <button
