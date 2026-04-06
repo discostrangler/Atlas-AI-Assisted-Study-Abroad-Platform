@@ -11,6 +11,13 @@ import ComparePage from "./pages/ComparePage";
 import DashboardPage from "./pages/DashboardPage";
 import DiscoveryPage from "./pages/DiscoveryPage";
 import PlaceholderWorkspacePage from "./pages/PlaceholderWorkspacePage";
+import RecruiterApplicantDetailPage from "./pages/RecruiterApplicantDetailPage";
+import RecruiterApplicationDetailsPage from "./pages/RecruiterApplicationDetailsPage";
+import RecruiterDashboardPage from "./pages/RecruiterDashboardPage";
+import RecruiterInboxPage from "./pages/RecruiterInboxPage";
+import RecruiterMyListingsPage from "./pages/RecruiterMyListingsPage";
+import RecruiterProgramSettingsPage from "./pages/RecruiterProgramSettingsPage";
+import RecruiterSettingsPage from "./pages/RecruiterSettingsPage";
 import PlanningPage from "./pages/PlanningPage";
 import ProfilePage from "./pages/ProfilePage";
 import ProgramsPage from "./pages/ProgramsPage";
@@ -86,67 +93,27 @@ function SessionScreen({ title, summary }) {
   );
 }
 
-export default function App() {
-  const [theme, setTheme] = useState(() => window.localStorage.getItem(THEME_STORAGE_KEY) || "bright");
-  const [authState, setAuthState] = useState("loading");
-  const [currentUser, setCurrentUser] = useState(null);
-
-  const [studentPrograms, setStudentPrograms] = useState([]);
-  const [studentShortlistedIds, setStudentShortlistedIds] = useState([]);
-  const [comparedIds, setComparedIds] = useState([]);
-  const [studentDataState, setStudentDataState] = useState("idle");
-  const [studentError, setStudentError] = useState("");
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  }, [theme]);
-
-  useEffect(() => {
-    let active = true;
-    async function bootstrapSession() {
-      try {
-        const profile = await getCurrentProfile();
-        if (!active) return;
-        setCurrentUser(profile);
-      } catch {
-        if (!active) return;
-        setCurrentUser(null);
-      } finally {
-        if (active) setAuthState("ready");
-      }
-    }
-    bootstrapSession();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  async function refreshStudentData({ silent = false } = {}) {
-    if (!currentUser || currentUser.role !== "student") return;
-    if (!silent) {
-      setStudentDataState("loading");
-    }
-    setStudentError("");
-    try {
-      const [programsResponse, overviewResponse] = await Promise.all([
-        getPrograms(),
-        getApplicationsOverview(),
-      ]);
-      const programs = (programsResponse.programs || []).map(normalizeProgram);
-      const shortlistedIds = (overviewResponse.shortlisted || []).map((p) => p.id);
-      setStudentPrograms(programs);
-      setStudentShortlistedIds(shortlistedIds);
-      setComparedIds((prev) => prev.filter((id) => programs.some((program) => program.id === id)).slice(0, 4));
-      if (!silent) {
-        setStudentDataState("ready");
-      }
-    } catch (err) {
-      setStudentError(err.message);
-      if (!silent) {
-        setStudentDataState("error");
-      }
-    }
+/**
+ * Route lists are UX/navigation guards only. Real enforcement is on the API (e.g. recruiter endpoints use
+ * `require_role`); a crafted URL must not grant data access without a valid session and role.
+ */
+function blockedPathsForRole(role) {
+  if (role === "student") {
+    return [
+      "/university-profile",
+      "/programs",
+      "/change-history",
+      "/applicants",
+      "/users",
+      "/templates",
+      "/governance",
+      "/analytics",
+      "/listings",
+      "/inbox",
+      "/inbox/:applicationId",
+      "/settings",
+      "/application-details",
+    ];
   }
 
   useEffect(() => {
@@ -175,133 +142,57 @@ export default function App() {
     }
   }
 
-  function toggleCompare(programId) {
-    setComparedIds((currentIds) => {
-      if (currentIds.includes(programId)) {
-        return currentIds.filter((id) => id !== programId);
-      }
-      if (currentIds.length >= 4) {
-        return currentIds;
-      }
-      return [...currentIds, programId];
-    });
-  }
-
-  const shortlistedPrograms = useMemo(
-    () => studentPrograms.filter((program) => studentShortlistedIds.includes(program.id)),
-    [studentPrograms, studentShortlistedIds],
-  );
-
-  const comparedPrograms = useMemo(
-    () => studentPrograms.filter((program) => comparedIds.includes(program.id)),
-    [studentPrograms, comparedIds],
-  );
-
-  async function handleLogout() {
-    await logout();
-    setCurrentUser(null);
-    setStudentPrograms([]);
-    setStudentShortlistedIds([]);
-    setComparedIds([]);
-  }
-
-  function handleAuthenticated(profile) {
-    setCurrentUser(profile);
-    setAuthState("ready");
-  }
-
-  const studentRoutes = [
-    { path: "/", label: "Home", element: <DashboardPage currentUser={currentUser} /> },
-    {
-      path: "/discovery",
-      label: "Discovery",
-      element: (
-        <DiscoveryPage
-          programs={studentPrograms}
-          shortlistedIds={studentShortlistedIds}
-          comparedIds={comparedIds}
-          onToggleShortlist={toggleShortlist}
-          onToggleCompare={toggleCompare}
-        />
-      ),
-    },
-    {
-      path: "/shortlist",
-      label: "Shortlist",
-      element: (
-        <ShortlistPage
-          shortlistedPrograms={shortlistedPrograms}
-          comparedIds={comparedIds}
-          onToggleShortlist={toggleShortlist}
-          onToggleCompare={toggleCompare}
-        />
-      ),
-    },
-    { path: "/compare", label: "Compare", element: <ComparePage comparedPrograms={comparedPrograms} /> },
-    { path: "/applications", label: "Applications", element: <ApplicationsPage /> },
-    { path: "/planning", label: "Planning", element: <PlanningPage /> },
-    {
-      path: "/profile",
-      label: "Profile",
-      element: <ProfilePage profile={currentUser} onProfileChange={setCurrentUser} onLogout={handleLogout} />,
-    },
+  return [
+    "/discovery",
+    "/shortlist",
+    "/compare",
+    "/applications",
+    "/applications/:appId",
+    "/timeline",
+    "/documents",
+    "/planning",
+    "/profile",
+    "/university-profile",
+    "/programs",
+    "/change-history",
+    "/applicants",
+    "/listings",
+    "/inbox",
+    "/inbox/:applicationId",
+    "/settings",
+    "/application-details",
   ];
+}
 
-  const recruiterRoutes = [
+function recruiterRoutes(currentUser) {
+  return [
     {
       path: "/",
-      label: "Home",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter Home"
-          title="Recruiter workspace"
-          summary="Manage your recruiter profile and program catalog."
-          highlights={[
-            { title: "Programs", text: "Create, edit, and deactivate programs." },
-            { title: "Profile", text: "Maintain recruiter account and university details." },
-          ]}
-        />
-      ),
+      label: "Dashboard",
+      element: <RecruiterDashboardPage currentUser={currentUser} />,
     },
     {
-      path: "/university-profile",
-      label: "University Profile",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="University profile"
-          summary="This tab is reserved for recruiter-owned institution details and branding."
-          highlights={[
-            { title: "Identity", text: "University name, location, and profile copy should live here." },
-            { title: "Trust", text: "Applicants should see recruiter-managed information." },
-          ]}
-        />
-      ),
+      path: "/listings",
+      label: "My listings",
+      element: <RecruiterMyListingsPage />,
+    },
+    {
+      path: "/programs/:listingId",
+      navTo: "/programs/new",
+      navMatchPrefix: "/programs",
+      label: "Listing editor",
+      element: <RecruiterProgramSettingsPage currentUser={currentUser} />,
     },
     { path: "/programs", label: "Programs", element: <ProgramsPage role="recruiter" /> },
     {
-      path: "/change-history",
-      label: "Change History",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="Change history"
-          summary="Track who changed a program, what changed, and when."
-          highlights={[{ title: "Audit trail", text: "Program change audit can be reviewed here." }]}
-        />
-      ),
+      path: "/inbox",
+      label: "Applications",
+      element: <RecruiterInboxPage />,
     },
     {
-      path: "/applicants",
-      label: "Applicants",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="Applicant pipeline"
-          summary="Future recruiter review of applicant demand and status signals."
-          highlights={[{ title: "Pipeline view", text: "Recruiter-facing applicant tools can live here." }]}
-        />
-      ),
+      path: "/settings",
+      label: "Settings",
+      element: <RecruiterSettingsPage currentUser={currentUser} />,
     },
     {
       path: "/profile",
@@ -375,8 +266,8 @@ export default function App() {
     currentUser?.role === "student"
       ? studentRoutes
       : currentUser?.role === "recruiter"
-        ? recruiterRoutes
-        : adminRoutes;
+        ? recruiterRoutes(currentUser)
+        : adminRoutes();
 
   if (authState === "loading") {
     return (
@@ -436,6 +327,13 @@ export default function App() {
         {currentUser.role === "student" ? <Route path="/applications/:appId" element={<ApplicationDetailPage />} /> : null}
         {currentUser.role === "student" ? <Route path="/timeline" element={<TimelineRedirect />} /> : null}
         {currentUser.role === "student" ? <Route path="/documents" element={<DocumentsRedirect />} /> : null}
+        {currentUser.role === "recruiter" ? (
+          <>
+            <Route path="/programs" element={<Navigate to="/programs/new" replace />} />
+            <Route path="/application-details" element={<RecruiterApplicationDetailsPage currentUser={currentUser} />} />
+            <Route path="/inbox/:applicationId" element={<RecruiterApplicantDetailPage />} />
+          </>
+        ) : null}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

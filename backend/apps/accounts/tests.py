@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from .models import AccountProfile, RecruiterProfile, StudentProfile
+from .models import AccountProfile, RecruiterApplicationDetail, RecruiterProfile, StudentProfile
 
 User = get_user_model()
 
@@ -376,3 +376,67 @@ class AccountsApiTests(TestCase):
                 upload_response = self.client.post(f"/api/profiles/{user_id}/photo", data={"file": file_obj})
                 self.assertEqual(upload_response.status_code, 200)
                 self.assertIn("photo_url", upload_response.json())
+    def test_recruiter_application_details_crud(self):
+        self.client.post(
+            "/api/onboarding/recruiter",
+            data={
+                "email": "recruiter-detail@example.com",
+                "full_name": "Recruiter Detail",
+                "role": "recruiter",
+                "university_name": "Detail Tech",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(self.client.get("/api/recruiter/application-details").status_code, 200)
+        self.assertEqual(self.client.get("/api/recruiter/application-details").json(), [])
+
+        pdf = SimpleUploadedFile("req.pdf", b"%PDF-1.4", content_type="application/pdf")
+        create = self.client.post(
+            "/api/recruiter/application-details",
+            data={"title": "Checklist", "program_name": "MSc CS", "body": "Do this", "file": pdf},
+        )
+        self.assertEqual(create.status_code, 201)
+        detail_id = create.json()["id"]
+        self.assertEqual(create.json()["title"], "Checklist")
+        self.assertTrue(create.json()["attachment_url"])
+
+        list_res = self.client.get("/api/recruiter/application-details")
+        self.assertEqual(len(list_res.json()), 1)
+
+        patch = self.client.patch(
+            f"/api/recruiter/application-details/{detail_id}",
+            data={"title": "Checklist v2", "body": "Updated"},
+            content_type="application/json",
+        )
+        self.assertEqual(patch.status_code, 200)
+        self.assertEqual(patch.json()["title"], "Checklist v2")
+
+        clear = self.client.patch(
+            f"/api/recruiter/application-details/{detail_id}",
+            data={"clear_attachment": True},
+            content_type="application/json",
+        )
+        self.assertEqual(clear.status_code, 200)
+        self.assertEqual(clear.json()["attachment_url"], "")
+
+        self.assertEqual(self.client.delete(f"/api/recruiter/application-details/{detail_id}").status_code, 200)
+        self.assertEqual(RecruiterApplicationDetail.objects.count(), 0)
+
+    def test_recruiter_application_details_requires_recruiter_role(self):
+        """Middleware RBAC: only recruiter sessions may hit recruiter APIs."""
+        self.client.post(
+            "/api/onboarding/student",
+            data={
+                "email": "student-no-recruiter-api@example.com",
+                "full_name": "Student No Recruiter",
+                "role": "student",
+                "citizenship": "United States",
+                "current_education": "Bachelor",
+                "target_degrees": ["Master's"],
+                "target_country": "Canada",
+            },
+            content_type="application/json",
+        )
+        res = self.client.get("/api/recruiter/application-details")
+        self.assertEqual(res.status_code, 403)
+        self.assertIn("allowed_roles", res.json())

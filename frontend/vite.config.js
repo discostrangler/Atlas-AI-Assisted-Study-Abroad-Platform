@@ -8,6 +8,7 @@ export default defineConfig({
     open: false,
     proxy: {
       "/api": "http://127.0.0.1:8000",
+      "/uploads": "http://127.0.0.1:8000",
       "/timeline": {
         target: "http://127.0.0.1:8000",
         changeOrigin: true,

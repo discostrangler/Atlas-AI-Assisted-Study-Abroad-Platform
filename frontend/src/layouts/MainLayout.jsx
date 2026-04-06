@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 function formatRoleLabel(role) {
   if (!role) return "User";
@@ -6,6 +6,7 @@ function formatRoleLabel(role) {
 }
 
 export default function MainLayout({ routes, currentUser, theme, onToggleTheme, onLogout }) {
+  const location = useLocation();
   const displayName = currentUser?.full_name || currentUser?.email || "Signed-in user";
 
   return (
@@ -24,9 +25,12 @@ export default function MainLayout({ routes, currentUser, theme, onToggleTheme, 
             {routes.map((route) => (
               <NavLink
                 key={route.path}
-                to={route.path}
-                end={route.path === "/"}
-                className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
+                to={route.navTo ?? route.path}
+                end={route.navTo ? false : route.path === "/"}
+                className={({ isActive }) => {
+                  const byPrefix = route.navMatchPrefix && location.pathname.startsWith(route.navMatchPrefix);
+                  return isActive || byPrefix ? "nav-link active" : "nav-link";
+                }}
               >
                 {route.label}
               </NavLink>
