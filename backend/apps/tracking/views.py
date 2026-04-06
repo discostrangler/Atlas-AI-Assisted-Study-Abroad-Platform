@@ -10,7 +10,7 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
 
-from apps.accounts.auth import require_role
+from apps.accounts.auth import require_authenticated_account, require_role
 from apps.accounts.models import UserRole
 from config.page_data import APP_NAME, APP_TAGLINE, PAGES, build_nav
 
@@ -18,10 +18,11 @@ from .models import ApplicationStatus, MilestoneStatus, Program
 from .services import (
     add_document_version,
     add_to_shortlist,
+    create_program,
     create_application,
     create_document,
+    deactivate_program,
     delete_document_version,
-    ensure_demo_data,
     get_application,
     get_application_documents,
     get_document_by_type,
@@ -37,8 +38,21 @@ from .services import (
     unmap_document_from_application,
     update_application_status,
     update_milestone_status,
+    update_program,
     update_version_file_name,
 )
+
+DEGREE_LEVELS = {"Bachelor's", "Master's", "Doctorate (PhD)", "Postdoctoral", "Other"}
+INTAKE_SEASONS = {"Fall", "Winter", "Spring", "Summer"}
+ENGLISH_REQUIREMENTS = {
+    "IELTS 6.5",
+    "IELTS 7.0",
+    "TOEFL 90",
+    "TOEFL 100",
+    "Duolingo 120",
+    "Duolingo 125",
+    "Waiver possible",
+}
 
 
 def _base_context(slug: str) -> dict:
@@ -58,7 +72,6 @@ def _frontend_url(path: str = "/") -> str:
 
 
 def _get_student_user(request):
-    ensure_demo_data()
     account, error = require_role(request, UserRole.STUDENT)
     if error:
         return None, error
@@ -69,6 +82,149 @@ def _json_body(request) -> dict:
     if not request.body:
         return {}
     return json.loads(request.body.decode("utf-8"))
+
+
+def _serialize_program(program: Program) -> dict:
+    duration_years = 0
+    duration_months = 0
+    if program.duration:
+        parts = str(program.duration).split("-")
+        if len(parts) == 2:
+            try:
+                duration_years = max(int(parts[0]), 0)
+                duration_months = max(int(parts[1]), 0)
+            except ValueError:
+                duration_years, duration_months = 0, 0
+    intake_season = ""
+    intake_year = None
+    if program.intake_term:
+        parts = str(program.intake_term).split(" ")
+        if len(parts) == 2:
+            intake_season = parts[0]
+            try:
+                intake_year = int(parts[1])
+            except ValueError:
+                intake_year = None
+    return {
+        "id": program.id,
+        "name": program.name,
+        "university": program.university,
+        "country": program.country,
+        "city": program.city,
+        "major": program.major,
+        "degree_level": program.degree_level,
+        "tuition": program.tuition,
+        "living_cost": program.living_cost,
+        "duration": program.duration,
+        "duration_years": duration_years,
+        "duration_months": duration_months,
+        "intake_term": program.intake_term,
+        "intake_season": intake_season,
+        "intake_year": intake_year,
+        "deadline": program.deadline,
+        "ranking_band": program.ranking_band,
+        "scholarship": program.scholarship,
+        "internship": program.internship,
+        "min_gpa": float(program.min_gpa or 0),
+        "english_requirement": program.english_requirement,
+        "eligible": program.eligible,
+        "created_by_user_id": program.created_by_id,
+        "is_active": program.is_active,
+}
+
+
+def _get_recruiter_or_admin_account(request):
+    account, error = require_role(request, UserRole.RECRUITER, UserRole.ADMIN)
+    if error:
+        return None, error
+    return account, None
+
+
+def _normalize_program_payload(body: dict, partial: bool = False) -> tuple[dict | None, JsonResponse | None]:
+    payload = {}
+
+    def coerce_int(name: str, minimum: int = 0, maximum: int | None = None):
+        if name not in body:
+            return
+        try:
+            value = int(body.get(name))
+        except (TypeError, ValueError):
+            raise ValueError(f"{name} must be an integer")
+        if value < minimum:
+            raise ValueError(f"{name} must be >= {minimum}")
+        if maximum is not None and value > maximum:
+            raise ValueError(f"{name} must be <= {maximum}")
+        payload[name] = value
+
+    try:
+        for key in ("name", "university", "country", "city", "major", "ranking_band", "english_requirement"):
+            if key in body:
+                payload[key] = str(body.get(key) or "").strip()
+
+        if not partial:
+            if not payload.get("name"):
+                raise ValueError("name is required")
+            if not payload.get("university"):
+                raise ValueError("university is required")
+
+        if "degree_level" in body or not partial:
+            degree_level = str(body.get("degree_level") or "").strip()
+            if degree_level not in DEGREE_LEVELS:
+                raise ValueError("degree_level must be one of predefined options")
+            payload["degree_level"] = degree_level
+
+        coerce_int("tuition", minimum=0)
+        coerce_int("living_cost", minimum=0)
+        coerce_int("duration_years", minimum=0, maximum=20)
+        coerce_int("duration_months", minimum=0, maximum=11)
+        if "duration_years" in payload or "duration_months" in payload:
+            years = payload.get("duration_years", 0)
+            months = payload.get("duration_months", 0)
+            payload["duration"] = f"{years}-{months}"
+
+        if "intake_season" in body or "intake_year" in body or not partial:
+            season = str(body.get("intake_season") or "").strip()
+            if season not in INTAKE_SEASONS:
+                raise ValueError("intake_season must be one of Fall/Winter/Spring/Summer")
+            try:
+                year = int(body.get("intake_year"))
+            except (TypeError, ValueError):
+                raise ValueError("intake_year must be an integer")
+            if year < 2000 or year > 2100:
+                raise ValueError("intake_year out of range")
+            payload["intake_term"] = f"{season} {year}"
+
+        if "deadline" in body:
+            raw_deadline = body.get("deadline")
+            if raw_deadline in (None, ""):
+                payload["deadline"] = ""
+            else:
+                try:
+                    payload["deadline"] = date.fromisoformat(str(raw_deadline)).isoformat()
+                except ValueError:
+                    raise ValueError("deadline must be ISO date YYYY-MM-DD")
+
+        if "min_gpa" in body:
+            payload["min_gpa"] = body.get("min_gpa")
+
+        for key in ("scholarship", "internship", "eligible", "is_active"):
+            if key in body:
+                payload[key] = bool(body.get(key))
+
+        if "english_requirement" in payload and payload["english_requirement"]:
+            if payload["english_requirement"] not in ENGLISH_REQUIREMENTS:
+                raise ValueError("english_requirement must be one of predefined options")
+
+    except ValueError as err:
+        return None, JsonResponse({"detail": str(err)}, status=400)
+
+    return payload, None
+
+
+def _can_manage_program(account, program: Program) -> bool:
+    if getattr(account.user, "is_superuser", False) or account.role == UserRole.ADMIN:
+        return True
+    return account.role == UserRole.RECRUITER and program.created_by_id == account.user.id
 
 
 def _due_date_info(due_value):
@@ -122,7 +278,7 @@ def api_applications_overview(request):
     if error:
         return error
     shortlisted = list(
-        Program.objects.filter(shortlist_items__user=user)
+        Program.objects.filter(shortlist_items__user=user, is_active=True)
         .exclude(applications__user=user)
         .distinct()
         .order_by("name")
@@ -294,7 +450,10 @@ def api_add_to_shortlist(request):
     if error:
         return error
     body = _json_body(request)
-    created = add_to_shortlist(user, int(body["program_id"]))
+    try:
+        created = add_to_shortlist(user, int(body["program_id"]))
+    except ValueError as err:
+        return JsonResponse({"detail": str(err)}, status=404)
     return JsonResponse({"added": created})
 
 
@@ -323,7 +482,7 @@ def api_create_application(request):
     program = None
     if program_id is not None:
         try:
-            program = Program.objects.filter(id=int(program_id)).first()
+            program = Program.objects.filter(id=int(program_id), is_active=True).first()
         except (TypeError, ValueError):
             pass
     if program is None and program_data and isinstance(program_data, dict):
@@ -334,7 +493,25 @@ def api_create_application(request):
             program, _ = Program.objects.get_or_create(
                 name=name.strip(),
                 university=university.strip(),
-                defaults={"country": country or "", "major": "", "intake_term": ""},
+                defaults={
+                    "country": country or "",
+                    "city": "",
+                    "major": "",
+                    "degree_level": "Master's",
+                    "tuition": 0,
+                    "living_cost": 0,
+                    "duration": "0-0",
+                    "intake_term": "",
+                    "deadline": "",
+                    "ranking_band": "",
+                    "scholarship": False,
+                    "internship": False,
+                    "min_gpa": 0,
+                    "english_requirement": "",
+                    "eligible": True,
+                    "created_by": None,
+                    "is_active": True,
+                },
             )
 
     if program is None:
@@ -347,6 +524,114 @@ def api_create_application(request):
     except ValueError as error:
         return JsonResponse({"message": str(error)}, status=400)
     return JsonResponse({"id": application.id, "status": application.status})
+
+
+@csrf_exempt
+def api_programs(request):
+    if request.method == "GET":
+        account, error = require_authenticated_account(request)
+        if error:
+            return error
+        include_inactive = bool(
+            getattr(account.user, "is_superuser", False) or account.role in (UserRole.RECRUITER, UserRole.ADMIN)
+        )
+        programs = list_programs(include_inactive=include_inactive)
+        return JsonResponse({"programs": [_serialize_program(program) for program in programs]})
+
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+
+    account, error = _get_recruiter_or_admin_account(request)
+    if error:
+        return error
+
+    body = _json_body(request)
+    normalized, err = _normalize_program_payload(body, partial=False)
+    if err:
+        return err
+
+    program = create_program(
+        created_by=account.user,
+        name=normalized.get("name", ""),
+        university=normalized.get("university", ""),
+        country=normalized.get("country", ""),
+        city=normalized.get("city", ""),
+        major=normalized.get("major", ""),
+        degree_level=normalized.get("degree_level", "Master's"),
+        tuition=normalized.get("tuition", 0),
+        living_cost=normalized.get("living_cost", 0),
+        duration=normalized.get("duration", "0-0"),
+        intake_term=normalized.get("intake_term", ""),
+        deadline=normalized.get("deadline", ""),
+        ranking_band=normalized.get("ranking_band", ""),
+        scholarship=normalized.get("scholarship", False),
+        internship=normalized.get("internship", False),
+        min_gpa=normalized.get("min_gpa", 0),
+        english_requirement=normalized.get("english_requirement", ""),
+        eligible=normalized.get("eligible", True),
+    )
+    return JsonResponse(_serialize_program(program), status=201)
+
+
+@csrf_exempt
+def api_program_detail(request, program_id: int):
+    program = Program.objects.filter(id=program_id).first()
+    if not program:
+        return JsonResponse({"detail": "Program not found"}, status=404)
+
+    if request.method == "GET":
+        account, error = require_authenticated_account(request)
+        if error:
+            return error
+        if not program.is_active and not _can_manage_program(account, program):
+            return JsonResponse({"detail": "Program not found"}, status=404)
+        return JsonResponse(_serialize_program(program), status=200)
+
+    account, error = _get_recruiter_or_admin_account(request)
+    if error:
+        return error
+
+    if not _can_manage_program(account, program):
+        return JsonResponse({"detail": "Access denied"}, status=403)
+
+    if request.method == "PATCH":
+        body = _json_body(request)
+        normalized, err = _normalize_program_payload(body, partial=True)
+        if err:
+            return err
+        updated = update_program(
+            program,
+            name=normalized.get("name"),
+            university=normalized.get("university"),
+            country=normalized.get("country"),
+            city=normalized.get("city"),
+            major=normalized.get("major"),
+            degree_level=normalized.get("degree_level"),
+            tuition=normalized.get("tuition"),
+            living_cost=normalized.get("living_cost"),
+            duration=normalized.get("duration"),
+            intake_term=normalized.get("intake_term"),
+            deadline=normalized.get("deadline"),
+            ranking_band=normalized.get("ranking_band"),
+            scholarship=normalized.get("scholarship") if "scholarship" in normalized else None,
+            internship=normalized.get("internship") if "internship" in normalized else None,
+            min_gpa=normalized.get("min_gpa") if "min_gpa" in normalized else None,
+            english_requirement=normalized.get("english_requirement"),
+            eligible=normalized.get("eligible") if "eligible" in normalized else None,
+            is_active=normalized.get("is_active") if "is_active" in normalized else None,
+        )
+        return JsonResponse(_serialize_program(updated), status=200)
+
+    if request.method == "DELETE":
+        hard = str(request.GET.get("hard", "")).lower() in {"1", "true", "yes"}
+        if hard:
+            program_id_value = program.id
+            program.delete()
+            return JsonResponse({"deleted": True, "id": program_id_value}, status=200)
+        deactivated = deactivate_program(program)
+        return JsonResponse({"id": deactivated.id, "is_active": deactivated.is_active}, status=200)
+
+    return JsonResponse({"detail": "Method not allowed"}, status=405)
 
 
 @csrf_exempt

@@ -9,6 +9,8 @@ urlpatterns = [
     path("api/auth/login", views.api_login),
     path("api/auth/logout", views.api_logout),
     path("api/auth/me", views.api_me),
+    path("api/admin/users", views.api_admin_users),
+    path("api/admin/users/<int:user_id>", views.api_admin_user_detail),
     path("api/profiles/<int:user_id>", views.api_profile_by_user),
     path("api/profiles/<int:user_id>/photo", views.api_profile_photo),
     path("api/profiles/by-email/<path:email>", views.api_profile_by_email),

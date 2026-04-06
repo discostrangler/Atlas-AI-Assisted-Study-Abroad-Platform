@@ -1,21 +1,62 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { getCurrentProfile, logout } from "./api/profileApi";
-import AuthPage from "./pages/AuthPage";
+import { addToShortlist, getApplicationsOverview, getPrograms, removeFromShortlist } from "./api/trackingApi";
 import AccessDeniedPage from "./pages/AccessDeniedPage";
-import MainLayout from "./layouts/MainLayout";
+import AdminUsersPage from "./pages/AdminUsersPage";
 import ApplicationDetailPage from "./pages/ApplicationDetailPage";
 import ApplicationsPage from "./pages/ApplicationsPage";
+import AuthPage from "./pages/AuthPage";
 import ComparePage from "./pages/ComparePage";
-import { mockPrograms } from "./data/mockPrograms";
 import DashboardPage from "./pages/DashboardPage";
 import DiscoveryPage from "./pages/DiscoveryPage";
 import PlaceholderWorkspacePage from "./pages/PlaceholderWorkspacePage";
 import PlanningPage from "./pages/PlanningPage";
 import ProfilePage from "./pages/ProfilePage";
+import ProgramsPage from "./pages/ProgramsPage";
 import ShortlistPage from "./pages/ShortlistPage";
+import MainLayout from "./layouts/MainLayout";
 
 const THEME_STORAGE_KEY = "atlas-theme";
+
+function normalizeProgram(apiProgram) {
+  let years = Number(apiProgram.duration_years ?? 0);
+  let months = Number(apiProgram.duration_months ?? 0);
+  if ((!Number.isFinite(years) || !Number.isFinite(months)) && apiProgram.duration) {
+    const parts = String(apiProgram.duration).split("-");
+    if (parts.length === 2) {
+      years = Number(parts[0] || 0);
+      months = Number(parts[1] || 0);
+    }
+  }
+  if (!Number.isFinite(years) || years < 0) years = 0;
+  if (!Number.isFinite(months) || months < 0) months = 0;
+  const durationLabel = `${years} year${years === 1 ? "" : "s"} ${months} month${months === 1 ? "" : "s"}`;
+
+  return {
+    id: apiProgram.id,
+    university: apiProgram.university || "",
+    program: apiProgram.name || "",
+    country: apiProgram.country || "Unknown",
+    city: apiProgram.city || "",
+    degreeLevel: apiProgram.degree_level || "Masters",
+    subject: apiProgram.major || "General",
+    tuition: Number(apiProgram.tuition || 0),
+    livingCost: Number(apiProgram.living_cost || 0),
+    duration: durationLabel,
+    intake: apiProgram.intake_term || "TBD",
+    deadline: apiProgram.deadline || "TBD",
+    rankingBand: apiProgram.ranking_band || "N/A",
+    scholarship: Boolean(apiProgram.scholarship),
+    internship: Boolean(apiProgram.internship),
+    minGpa: Number(apiProgram.min_gpa || 0),
+    englishRequirement: apiProgram.english_requirement || "N/A",
+    eligible: Boolean(apiProgram.eligible),
+    matchScore: 80,
+    fitReasons: [`Program in ${apiProgram.country || "target country"}`, "Visible in recruiter catalog"],
+    cautions: [],
+  };
+}
 
 function TimelineRedirect() {
   const { search } = useLocation();
@@ -45,182 +86,16 @@ function SessionScreen({ title, summary }) {
   );
 }
 
-function blockedPathsForRole(role) {
-  if (role === "student") {
-    return ["/university-profile", "/programs", "/change-history", "/applicants", "/users", "/templates", "/governance", "/analytics"];
-  }
-
-  if (role === "recruiter") {
-    return ["/discovery", "/shortlist", "/compare", "/applications", "/applications/:appId", "/timeline", "/documents", "/planning", "/profile", "/users", "/templates", "/governance", "/analytics"];
-  }
-
-  return ["/discovery", "/shortlist", "/compare", "/applications", "/applications/:appId", "/timeline", "/documents", "/planning", "/profile", "/university-profile", "/programs", "/change-history", "/applicants"];
-}
-
-function recruiterRoutes() {
-  return [
-    {
-      path: "/",
-      label: "Home",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter Home"
-          title="Recruiter workspace"
-          summary="Recruiters should land in their own workspace, not in applicant features. These tabs are placeholders for the recruiter surface described in the sprint docs."
-          highlights={[
-            { title: "University Profile", text: "Create and manage the university identity that applicants can trust and view." },
-            { title: "Programs", text: "Maintain program details, deadlines, and visible requirements for applicants." },
-            { title: "Change History", text: "Track who changed program details and when key fields were updated." },
-            { title: "Applicants", text: "Review inbound applicant activity and program-level interest in one place." },
-          ]}
-        />
-      ),
-    },
-    {
-      path: "/university-profile",
-      label: "University Profile",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="University profile"
-          summary="This tab is reserved for recruiter-owned institution details and branding."
-          highlights={[
-            { title: "Identity", text: "University name, location, and profile copy should live here." },
-            { title: "Trust", text: "Applicants should see recruiter-managed information, not student-side placeholders." },
-          ]}
-        />
-      ),
-    },
-    {
-      path: "/programs",
-      label: "Programs",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="Program management"
-          summary="This area is the future home for recruiter editing of program details, deadlines, and application requirements."
-          highlights={[
-            { title: "Catalog updates", text: "Edit program content and publish deadline changes." },
-            { title: "Requirement accuracy", text: "Keep applicant-facing program data current and trustworthy." },
-          ]}
-        />
-      ),
-    },
-    {
-      path: "/change-history",
-      label: "Change History",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="Change history"
-          summary="Sprint 2 calls for a basic history trail on recruiter updates. This tab reserves the correct home for that feature."
-          highlights={[
-            { title: "Audit trail", text: "Record who changed a program, what changed, and when it changed." },
-          ]}
-        />
-      ),
-    },
-    {
-      path: "/applicants",
-      label: "Applicants",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="Applicant pipeline"
-          summary="Recruiter-facing applicant tools are not implemented yet, but this tab belongs in the recruiter workspace rather than the applicant shell."
-          highlights={[
-            { title: "Pipeline view", text: "Future recruiter review of applicant demand and status signals can live here." },
-          ]}
-        />
-      ),
-    },
-  ];
-}
-
-function adminRoutes() {
-  return [
-    {
-      path: "/",
-      label: "Home",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Admin Home"
-          title="Admin workspace"
-          summary="Admins should land in a governance-focused workspace, separate from applicant and recruiter flows."
-          highlights={[
-            { title: "Users & Roles", text: "Assign student, recruiter, and admin roles and control access." },
-            { title: "Templates", text: "Manage reusable requirement templates for programs." },
-            { title: "Governance", text: "Moderate system rules, reusable structures, and operational controls." },
-            { title: "Analytics", text: "View platform activity, user trends, and system oversight signals." },
-          ]}
-        />
-      ),
-    },
-    {
-      path: "/users",
-      label: "Users & Roles",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Admin"
-          title="Users and roles"
-          summary="This tab is the correct home for assigning and managing access by role."
-          highlights={[
-            { title: "Access control", text: "Students, recruiters, and admins should be created and governed here." },
-          ]}
-        />
-      ),
-    },
-    {
-      path: "/templates",
-      label: "Templates",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Admin"
-          title="Requirement templates"
-          summary="Sprint 2 puts reusable requirement templates under admin responsibility."
-          highlights={[
-            { title: "Reusable structure", text: "Standard document requirements and timeline scaffolds should live here." },
-          ]}
-        />
-      ),
-    },
-    {
-      path: "/governance",
-      label: "Governance",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Admin"
-          title="Governance"
-          summary="System-level controls should sit in an admin-only area, not in applicant-facing screens."
-          highlights={[
-            { title: "Policy controls", text: "Program moderation, platform rules, and reusable standards can be managed here later." },
-          ]}
-        />
-      ),
-    },
-    {
-      path: "/analytics",
-      label: "Analytics",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Admin"
-          title="Analytics"
-          summary="Platform oversight metrics belong in the admin shell."
-          highlights={[
-            { title: "Oversight", text: "Usage, growth, and health signals can be surfaced here when the admin feature set is built." },
-          ]}
-        />
-      ),
-    },
-  ];
-}
-
 export default function App() {
   const [theme, setTheme] = useState(() => window.localStorage.getItem(THEME_STORAGE_KEY) || "bright");
   const [authState, setAuthState] = useState("loading");
   const [currentUser, setCurrentUser] = useState(null);
-  const [shortlistedIds, setShortlistedIds] = useState(["tud-ds", "utwente-cs"]);
-  const [comparedIds, setComparedIds] = useState(["tud-ds", "ubc-mscs"]);
+
+  const [studentPrograms, setStudentPrograms] = useState([]);
+  const [studentShortlistedIds, setStudentShortlistedIds] = useState([]);
+  const [comparedIds, setComparedIds] = useState([]);
+  const [studentDataState, setStudentDataState] = useState("idle");
+  const [studentError, setStudentError] = useState("");
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -229,7 +104,6 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-
     async function bootstrapSession() {
       try {
         const profile = await getCurrentProfile();
@@ -239,45 +113,96 @@ export default function App() {
         if (!active) return;
         setCurrentUser(null);
       } finally {
-        if (active) {
-          setAuthState("ready");
-        }
+        if (active) setAuthState("ready");
       }
     }
-
     bootstrapSession();
-
     return () => {
       active = false;
     };
   }, []);
 
-  const toggleShortlist = (programId) => {
-    setShortlistedIds((currentIds) =>
-      currentIds.includes(programId) ? currentIds.filter((id) => id !== programId) : [...currentIds, programId],
-    );
-  };
+  async function refreshStudentData({ silent = false } = {}) {
+    if (!currentUser || currentUser.role !== "student") return;
+    if (!silent) {
+      setStudentDataState("loading");
+    }
+    setStudentError("");
+    try {
+      const [programsResponse, overviewResponse] = await Promise.all([
+        getPrograms(),
+        getApplicationsOverview(),
+      ]);
+      const programs = (programsResponse.programs || []).map(normalizeProgram);
+      const shortlistedIds = (overviewResponse.shortlisted || []).map((p) => p.id);
+      setStudentPrograms(programs);
+      setStudentShortlistedIds(shortlistedIds);
+      setComparedIds((prev) => prev.filter((id) => programs.some((program) => program.id === id)).slice(0, 4));
+      if (!silent) {
+        setStudentDataState("ready");
+      }
+    } catch (err) {
+      setStudentError(err.message);
+      if (!silent) {
+        setStudentDataState("error");
+      }
+    }
+  }
 
-  const toggleCompare = (programId) => {
+  useEffect(() => {
+    if (currentUser?.role === "student") {
+      refreshStudentData();
+    } else {
+      setStudentPrograms([]);
+      setStudentShortlistedIds([]);
+      setComparedIds([]);
+      setStudentDataState("idle");
+      setStudentError("");
+    }
+  }, [currentUser?.id, currentUser?.role]);
+
+  async function toggleShortlist(programId) {
+    if (!currentUser || currentUser.role !== "student") return;
+    try {
+      if (studentShortlistedIds.includes(programId)) {
+        await removeFromShortlist(programId);
+      } else {
+        await addToShortlist(programId);
+      }
+      await refreshStudentData({ silent: true });
+    } catch (err) {
+      setStudentError(err.message);
+    }
+  }
+
+  function toggleCompare(programId) {
     setComparedIds((currentIds) => {
       if (currentIds.includes(programId)) {
         return currentIds.filter((id) => id !== programId);
       }
-
       if (currentIds.length >= 4) {
         return currentIds;
       }
-
       return [...currentIds, programId];
     });
-  };
+  }
 
-  const shortlistedPrograms = mockPrograms.filter((program) => shortlistedIds.includes(program.id));
-  const comparedPrograms = mockPrograms.filter((program) => comparedIds.includes(program.id));
+  const shortlistedPrograms = useMemo(
+    () => studentPrograms.filter((program) => studentShortlistedIds.includes(program.id)),
+    [studentPrograms, studentShortlistedIds],
+  );
+
+  const comparedPrograms = useMemo(
+    () => studentPrograms.filter((program) => comparedIds.includes(program.id)),
+    [studentPrograms, comparedIds],
+  );
 
   async function handleLogout() {
     await logout();
     setCurrentUser(null);
+    setStudentPrograms([]);
+    setStudentShortlistedIds([]);
+    setComparedIds([]);
   }
 
   function handleAuthenticated(profile) {
@@ -292,8 +217,8 @@ export default function App() {
       label: "Discovery",
       element: (
         <DiscoveryPage
-          programs={mockPrograms}
-          shortlistedIds={shortlistedIds}
+          programs={studentPrograms}
+          shortlistedIds={studentShortlistedIds}
           comparedIds={comparedIds}
           onToggleShortlist={toggleShortlist}
           onToggleCompare={toggleCompare}
@@ -312,23 +237,133 @@ export default function App() {
         />
       ),
     },
+    { path: "/compare", label: "Compare", element: <ComparePage comparedPrograms={comparedPrograms} /> },
+    { path: "/applications", label: "Applications", element: <ApplicationsPage /> },
+    { path: "/planning", label: "Planning", element: <PlanningPage /> },
     {
-      path: "/compare",
-      label: "Compare",
-      element: <ComparePage comparedPrograms={comparedPrograms} />,
+      path: "/profile",
+      label: "Profile",
+      element: <ProfilePage profile={currentUser} onProfileChange={setCurrentUser} onLogout={handleLogout} />,
     },
+  ];
+
+  const recruiterRoutes = [
     {
-      path: "/applications",
-      label: "Applications",
+      path: "/",
+      label: "Home",
       element: (
-        <ApplicationsPage
-          shortlistedPrograms={shortlistedPrograms}
-          availableToAdd={mockPrograms.filter((program) => !shortlistedIds.includes(program.id))}
-          onToggleShortlist={toggleShortlist}
+        <PlaceholderWorkspacePage
+          eyebrow="Recruiter Home"
+          title="Recruiter workspace"
+          summary="Manage your recruiter profile and program catalog."
+          highlights={[
+            { title: "Programs", text: "Create, edit, and deactivate programs." },
+            { title: "Profile", text: "Maintain recruiter account and university details." },
+          ]}
         />
       ),
     },
-    { path: "/planning", label: "Planning", element: <PlanningPage /> },
+    {
+      path: "/university-profile",
+      label: "University Profile",
+      element: (
+        <PlaceholderWorkspacePage
+          eyebrow="Recruiter"
+          title="University profile"
+          summary="This tab is reserved for recruiter-owned institution details and branding."
+          highlights={[
+            { title: "Identity", text: "University name, location, and profile copy should live here." },
+            { title: "Trust", text: "Applicants should see recruiter-managed information." },
+          ]}
+        />
+      ),
+    },
+    { path: "/programs", label: "Programs", element: <ProgramsPage role="recruiter" /> },
+    {
+      path: "/change-history",
+      label: "Change History",
+      element: (
+        <PlaceholderWorkspacePage
+          eyebrow="Recruiter"
+          title="Change history"
+          summary="Track who changed a program, what changed, and when."
+          highlights={[{ title: "Audit trail", text: "Program change audit can be reviewed here." }]}
+        />
+      ),
+    },
+    {
+      path: "/applicants",
+      label: "Applicants",
+      element: (
+        <PlaceholderWorkspacePage
+          eyebrow="Recruiter"
+          title="Applicant pipeline"
+          summary="Future recruiter review of applicant demand and status signals."
+          highlights={[{ title: "Pipeline view", text: "Recruiter-facing applicant tools can live here." }]}
+        />
+      ),
+    },
+    {
+      path: "/profile",
+      label: "Profile",
+      element: <ProfilePage profile={currentUser} onProfileChange={setCurrentUser} onLogout={handleLogout} />,
+    },
+  ];
+
+  const adminRoutes = [
+    {
+      path: "/",
+      label: "Home",
+      element: (
+        <PlaceholderWorkspacePage
+          eyebrow="Admin Home"
+          title="Admin workspace"
+          summary="Manage users and the global program catalog."
+          highlights={[
+            { title: "Users", text: "Edit account status, role, and identity data." },
+            { title: "Programs", text: "Edit and deactivate any program." },
+          ]}
+        />
+      ),
+    },
+    { path: "/users", label: "Users", element: <AdminUsersPage currentUser={currentUser} /> },
+    { path: "/programs", label: "Programs", element: <ProgramsPage role="admin" /> },
+    {
+      path: "/templates",
+      label: "Templates",
+      element: (
+        <PlaceholderWorkspacePage
+          eyebrow="Admin"
+          title="Requirement templates"
+          summary="Manage reusable requirement templates for programs."
+          highlights={[{ title: "Reusable structure", text: "Standardized requirement templates can be managed here." }]}
+        />
+      ),
+    },
+    {
+      path: "/governance",
+      label: "Governance",
+      element: (
+        <PlaceholderWorkspacePage
+          eyebrow="Admin"
+          title="Governance"
+          summary="System-level controls and policies."
+          highlights={[{ title: "Policy controls", text: "Program moderation and governance tools can live here." }]}
+        />
+      ),
+    },
+    {
+      path: "/analytics",
+      label: "Analytics",
+      element: (
+        <PlaceholderWorkspacePage
+          eyebrow="Admin"
+          title="Analytics"
+          summary="Platform oversight metrics."
+          highlights={[{ title: "Oversight", text: "Usage, growth, and health signals can be surfaced here." }]}
+        />
+      ),
+    },
     {
       path: "/profile",
       label: "Profile",
@@ -340,8 +375,8 @@ export default function App() {
     currentUser?.role === "student"
       ? studentRoutes
       : currentUser?.role === "recruiter"
-        ? recruiterRoutes()
-        : adminRoutes();
+        ? recruiterRoutes
+        : adminRoutes;
 
   if (authState === "loading") {
     return (
@@ -362,6 +397,25 @@ export default function App() {
     );
   }
 
+  if (currentUser.role === "student" && studentDataState === "loading") {
+    return (
+      <SessionScreen
+        title="Loading student data"
+        summary="Fetching programs and shortlist state from the API."
+      />
+    );
+  }
+
+  if (currentUser.role === "student" && studentDataState === "error") {
+    return (
+      <div className="page-content">
+        <section className="planner-banner planner-banner-error">
+          {studentError || "Failed to load student data."}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <Routes>
       <Route
@@ -379,9 +433,6 @@ export default function App() {
           <Route key={route.path} path={route.path} element={route.element} />
         ))}
         <Route path="/access-denied" element={<AccessDeniedPage currentUser={currentUser} />} />
-        {blockedPathsForRole(currentUser.role).map((path) => (
-          <Route key={path} path={path} element={<AccessDeniedPage currentUser={currentUser} />} />
-        ))}
         {currentUser.role === "student" ? <Route path="/applications/:appId" element={<ApplicationDetailPage />} /> : null}
         {currentUser.role === "student" ? <Route path="/timeline" element={<TimelineRedirect />} /> : null}
         {currentUser.role === "student" ? <Route path="/documents" element={<DocumentsRedirect />} /> : null}

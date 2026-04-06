@@ -1,9 +1,12 @@
 from urllib.parse import quote
 
-from django.test import TestCase
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from .models import AccountProfile, RecruiterProfile, StudentProfile
+
+User = get_user_model()
 
 
 class AccountsApiTests(TestCase):
@@ -215,3 +218,161 @@ class AccountsApiTests(TestCase):
         upload_response = self.client.post(f"/api/profiles/{user_id}/photo", data={"file": file_obj})
         self.assertEqual(upload_response.status_code, 200)
         self.assertIn("photo_url", upload_response.json())
+
+    def test_bootstrap_admin_created_on_first_login_attempt(self):
+        self.assertEqual(User.objects.count(), 0)
+        response = self.client.post(
+            "/api/auth/login",
+            data={"email": "admin@atlas.local"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        admin = User.objects.get(id=1)
+        self.assertTrue(admin.is_superuser)
+        account = AccountProfile.objects.get(user=admin)
+        self.assertEqual(account.role, "admin")
+
+    def test_admin_users_api_list_and_patch(self):
+        self.client.post(
+            "/api/auth/login",
+            data={"email": "admin@atlas.local"},
+            content_type="application/json",
+        )
+        self.client.post(
+            "/api/onboarding/student",
+            data={
+                "email": "student-admin-edit@example.com",
+                "full_name": "Student AdminEdit",
+                "role": "student",
+                "citizenship": "Canada",
+                "current_education": "Bachelor",
+                "target_degrees": ["Master's"],
+                "target_country": "United Kingdom",
+            },
+            content_type="application/json",
+        )
+        self.client.post("/api/auth/logout", data="{}", content_type="application/json")
+        self.client.post(
+            "/api/auth/login",
+            data={"email": "admin@atlas.local"},
+            content_type="application/json",
+        )
+
+        users_response = self.client.get("/api/admin/users")
+        self.assertEqual(users_response.status_code, 200)
+        users = users_response.json()["users"]
+        self.assertGreaterEqual(len(users), 2)
+        student_user = next(user for user in users if user["email"] == "student-admin-edit@example.com")
+
+        patch_response = self.client.patch(
+            f"/api/admin/users/{student_user['id']}",
+            data={"is_active": False, "full_name": "Updated Student Name"},
+            content_type="application/json",
+        )
+        self.assertEqual(patch_response.status_code, 200)
+        self.assertFalse(patch_response.json()["is_active"])
+        self.assertEqual(patch_response.json()["full_name"], "Updated Student Name")
+
+        hard_delete_response = self.client.delete(f"/api/admin/users/{student_user['id']}?hard=1")
+        self.assertEqual(hard_delete_response.status_code, 200)
+        self.assertTrue(hard_delete_response.json()["deleted"])
+
+    def test_deactivated_user_session_is_blocked(self):
+        student_client = Client()
+        admin_client = Client()
+
+        create_student = student_client.post(
+            "/api/onboarding/student",
+            data={
+                "email": "student-deactivated@example.com",
+                "full_name": "Student Deactivated",
+                "role": "student",
+                "citizenship": "Canada",
+                "current_education": "Bachelor",
+                "target_degrees": ["Master's"],
+                "target_country": "United Kingdom",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(create_student.status_code, 201)
+        student_id = create_student.json()["id"]
+        self.assertEqual(student_client.get("/api/auth/me").status_code, 200)
+
+        admin = User.objects.create_superuser(
+            username="admin2",
+            email="admin2@example.com",
+            password="pass123456",
+        )
+        admin_client.force_login(admin)
+        deactivate = admin_client.delete(f"/api/admin/users/{student_id}")
+        self.assertEqual(deactivate.status_code, 200)
+        self.assertFalse(deactivate.json()["is_active"])
+
+        me_response = student_client.get("/api/auth/me")
+        self.assertEqual(me_response.status_code, 401)
+        self.assertIn("deactivated", me_response.json()["detail"].lower())
+
+    def test_admin_cannot_deactivate_or_delete_self(self):
+        self.client.post(
+            "/api/auth/login",
+            data={"email": "admin@atlas.local"},
+            content_type="application/json",
+        )
+        admin_me = self.client.get("/api/auth/me")
+        self.assertEqual(admin_me.status_code, 200)
+        admin_id = admin_me.json()["id"]
+
+        patch_response = self.client.patch(
+            f"/api/admin/users/{admin_id}",
+            data={"is_active": False},
+            content_type="application/json",
+        )
+        self.assertEqual(patch_response.status_code, 400)
+
+        deactivate_response = self.client.delete(f"/api/admin/users/{admin_id}")
+        self.assertEqual(deactivate_response.status_code, 400)
+
+        hard_delete_response = self.client.delete(f"/api/admin/users/{admin_id}?hard=1")
+        self.assertEqual(hard_delete_response.status_code, 400)
+
+    def test_profile_photo_upload_supported_for_student_admin_recruiter(self):
+        cases = [
+            (
+                "/api/onboarding/student",
+                {
+                    "email": "photo-student@example.com",
+                    "full_name": "Photo Student",
+                    "role": "student",
+                    "citizenship": "United States",
+                    "current_education": "Bachelor",
+                    "target_degrees": ["Master's"],
+                    "target_country": "Canada",
+                },
+            ),
+            (
+                "/api/onboarding/recruiter",
+                {
+                    "email": "photo-recruiter@example.com",
+                    "full_name": "Photo Recruiter",
+                    "role": "recruiter",
+                    "university_name": "Atlas University",
+                },
+            ),
+            (
+                "/api/onboarding/admin",
+                {
+                    "email": "photo-admin@example.com",
+                    "full_name": "Photo Admin",
+                    "role": "admin",
+                },
+            ),
+        ]
+        for path, payload in cases:
+            with self.subTest(path=path):
+                create_response = self.client.post(path, data=payload, content_type="application/json")
+                self.assertEqual(create_response.status_code, 201)
+                user_id = create_response.json()["id"]
+                file_obj = SimpleUploadedFile("avatar.png", b"\x89PNG\r\n\x1a\nfakepng", content_type="image/png")
+                upload_response = self.client.post(f"/api/profiles/{user_id}/photo", data={"file": file_obj})
+                self.assertEqual(upload_response.status_code, 200)
+                self.assertIn("photo_url", upload_response.json())
