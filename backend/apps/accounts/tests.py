@@ -1,7 +1,11 @@
+import json
 from urllib.parse import quote
 
 from django.test import TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
+
+from apps.tracking.models import Application
+from apps.tracking.services import ensure_demo_data
 
 from .models import AccountProfile, RecruiterApplicationDetail, RecruiterProfile, StudentProfile
 
@@ -227,12 +231,12 @@ class AccountsApiTests(TestCase):
             },
             content_type="application/json",
         )
-        self.assertEqual(self.client.get("/api/recruiter/application-details").status_code, 200)
-        self.assertEqual(self.client.get("/api/recruiter/application-details").json(), [])
+        self.assertEqual(self.client.get("/api/recruiter/postings").status_code, 200)
+        self.assertEqual(self.client.get("/api/recruiter/postings").json(), [])
 
         pdf = SimpleUploadedFile("req.pdf", b"%PDF-1.4", content_type="application/pdf")
         create = self.client.post(
-            "/api/recruiter/application-details",
+            "/api/recruiter/postings",
             data={"title": "Checklist", "program_name": "MSc CS", "body": "Do this", "file": pdf},
         )
         self.assertEqual(create.status_code, 201)
@@ -240,11 +244,11 @@ class AccountsApiTests(TestCase):
         self.assertEqual(create.json()["title"], "Checklist")
         self.assertTrue(create.json()["attachment_url"])
 
-        list_res = self.client.get("/api/recruiter/application-details")
+        list_res = self.client.get("/api/recruiter/postings")
         self.assertEqual(len(list_res.json()), 1)
 
         patch = self.client.patch(
-            f"/api/recruiter/application-details/{detail_id}",
+            f"/api/recruiter/postings/{detail_id}",
             data={"title": "Checklist v2", "body": "Updated"},
             content_type="application/json",
         )
@@ -252,14 +256,14 @@ class AccountsApiTests(TestCase):
         self.assertEqual(patch.json()["title"], "Checklist v2")
 
         clear = self.client.patch(
-            f"/api/recruiter/application-details/{detail_id}",
+            f"/api/recruiter/postings/{detail_id}",
             data={"clear_attachment": True},
             content_type="application/json",
         )
         self.assertEqual(clear.status_code, 200)
         self.assertEqual(clear.json()["attachment_url"], "")
 
-        self.assertEqual(self.client.delete(f"/api/recruiter/application-details/{detail_id}").status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/recruiter/postings/{detail_id}").status_code, 200)
         self.assertEqual(RecruiterApplicationDetail.objects.count(), 0)
 
     def test_recruiter_application_details_requires_recruiter_role(self):
@@ -277,6 +281,73 @@ class AccountsApiTests(TestCase):
             },
             content_type="application/json",
         )
-        res = self.client.get("/api/recruiter/application-details")
+        res = self.client.get("/api/recruiter/postings")
         self.assertEqual(res.status_code, 403)
         self.assertIn("allowed_roles", res.json())
+
+    def test_recruiter_import_url_rejects_internal_host(self):
+        self.client.post(
+            "/api/onboarding/recruiter",
+            data={
+                "email": "recruiter-import@example.com",
+                "full_name": "Recruiter Import",
+                "role": "recruiter",
+                "university_name": "Import U",
+            },
+            content_type="application/json",
+        )
+        res = self.client.post(
+            "/api/recruiter/import-url",
+            data='{"url": "http://127.0.0.1:8000/"}',
+            content_type="application/json",
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("detail", res.json())
+
+    def test_recruiter_import_url_requires_recruiter(self):
+        self.client.post(
+            "/api/onboarding/student",
+            data={
+                "email": "student-no-import@example.com",
+                "full_name": "Student",
+                "role": "student",
+                "citizenship": "United States",
+                "current_education": "Bachelor",
+                "target_degrees": ["Master's"],
+                "target_country": "Canada",
+            },
+            content_type="application/json",
+        )
+        res = self.client.post(
+            "/api/recruiter/import-url",
+            data='{"url": "https://example.com/"}',
+            content_type="application/json",
+        )
+        self.assertEqual(res.status_code, 403)
+
+    def test_recruiter_application_decision_updates_status_and_outcome(self):
+        ensure_demo_data()
+        self.client.post(
+            "/api/onboarding/recruiter",
+            data={
+                "email": "recruiter-decision@example.com",
+                "full_name": "Recruiter Decision",
+                "role": "recruiter",
+                "university_name": "Decision U",
+            },
+            content_type="application/json",
+        )
+        app = Application.objects.order_by("id").first()
+        self.assertIsNotNone(app)
+        res = self.client.patch(
+            f"/api/recruiter/applications/{app.id}/decision",
+            data=json.dumps({"decision": "admit"}),
+            content_type="application/json",
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body["status"], "decision")
+        self.assertEqual(body["decision_outcome"], "admit")
+        app.refresh_from_db()
+        self.assertEqual(app.status, "decision")
+        self.assertEqual(app.decision_outcome, "admit")

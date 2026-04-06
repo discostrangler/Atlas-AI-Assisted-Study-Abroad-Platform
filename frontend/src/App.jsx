@@ -71,7 +71,7 @@ function blockedPathsForRole(role) {
       "/inbox",
       "/inbox/:applicationId",
       "/settings",
-      "/application-details",
+      "/recruiter/postings",
     ];
   }
 
@@ -97,7 +97,7 @@ function blockedPathsForRole(role) {
     "/inbox",
     "/inbox/:applicationId",
     "/settings",
-    "/application-details",
+    "/recruiter/postings",
   ];
 }
 
@@ -123,7 +123,7 @@ function recruiterRoutes(currentUser) {
     {
       path: "/inbox",
       label: "Applications",
-      element: <RecruiterInboxPage />,
+      element: <RecruiterInboxPage currentUser={currentUser} />,
     },
     {
       path: "/settings",
@@ -384,7 +384,7 @@ export default function App() {
         {currentUser.role === "recruiter" ? (
           <>
             <Route path="/programs" element={<Navigate to="/programs/new" replace />} />
-            <Route path="/application-details" element={<RecruiterApplicationDetailsPage currentUser={currentUser} />} />
+            <Route path="/recruiter/postings" element={<RecruiterApplicationDetailsPage currentUser={currentUser} />} />
             <Route path="/inbox/:applicationId" element={<RecruiterApplicantDetailPage />} />
           </>
         ) : null}

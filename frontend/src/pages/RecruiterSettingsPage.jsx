@@ -232,7 +232,7 @@ export default function RecruiterSettingsPage({ currentUser }) {
             <h2 className="rset-h2">Related</h2>
             <ul className="rset-related">
               <li>
-                <Link to="/application-details">Supplemental application postings (PDFs & notes)</Link>
+                <Link to="/recruiter/postings">Supplemental application postings (PDFs & notes)</Link>
               </li>
               <li>
                 <Link to="/listings">My listings</Link>

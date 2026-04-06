@@ -1,3 +1,4 @@
+import { loadSavedListingById } from "../utils/listingStorage";
 import { RECRUITER_MOCK_LISTINGS } from "./recruiterMockListings";
 
 export function emptyListingForm() {
@@ -98,6 +99,10 @@ export function getInitialListingForm(listingId) {
   const base = emptyListingForm();
   if (!listingId || listingId === "new") {
     return base;
+  }
+  const saved = loadSavedListingById(listingId);
+  if (saved?.form && typeof saved.form === "object") {
+    return { ...base, ...saved.form };
   }
   if (listingId === "cs-phd-2026") {
     return { ...base, ...CS_PHD_FALL_2026_FILLED };

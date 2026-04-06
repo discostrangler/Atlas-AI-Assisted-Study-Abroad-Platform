@@ -29,6 +29,12 @@ function formatStatus(s) {
   return statusLabels[s] ?? (s || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function formatDecisionOutcome(outcome) {
+  if (!outcome) return "";
+  const map = { admit: "Admitted", waitlist: "Waitlisted", reject: "Not admitted" };
+  return map[outcome] ?? outcome;
+}
+
 export default function ApplicationDetailPage() {
   const { appId } = useParams();
   const navigate = useNavigate();
@@ -74,7 +80,7 @@ export default function ApplicationDetailPage() {
     );
   }
 
-  const { program, status, notes, documents_count } = data;
+  const { program, status, notes, documents_count, decision_outcome: decisionOutcome } = data;
 
   return (
     <>
@@ -85,6 +91,11 @@ export default function ApplicationDetailPage() {
       />
 
       <div className="application-detail">
+        {decisionOutcome ? (
+          <div className="application-decision-banner" role="status">
+            <strong>Decision from the program:</strong> {formatDecisionOutcome(decisionOutcome)}
+          </div>
+        ) : null}
         <div className="application-detail-actions-bar">
           <button type="button" className="button" onClick={goToTimeline}>
             Timeline
