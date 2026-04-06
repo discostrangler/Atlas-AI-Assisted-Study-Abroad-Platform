@@ -11,6 +11,13 @@ import { mockPrograms } from "./data/mockPrograms";
 import DashboardPage from "./pages/DashboardPage";
 import DiscoveryPage from "./pages/DiscoveryPage";
 import PlaceholderWorkspacePage from "./pages/PlaceholderWorkspacePage";
+import RecruiterApplicantDetailPage from "./pages/RecruiterApplicantDetailPage";
+import RecruiterApplicationDetailsPage from "./pages/RecruiterApplicationDetailsPage";
+import RecruiterDashboardPage from "./pages/RecruiterDashboardPage";
+import RecruiterInboxPage from "./pages/RecruiterInboxPage";
+import RecruiterMyListingsPage from "./pages/RecruiterMyListingsPage";
+import RecruiterProgramSettingsPage from "./pages/RecruiterProgramSettingsPage";
+import RecruiterSettingsPage from "./pages/RecruiterSettingsPage";
 import PlanningPage from "./pages/PlanningPage";
 import ProfilePage from "./pages/ProfilePage";
 import ShortlistPage from "./pages/ShortlistPage";
@@ -45,94 +52,83 @@ function SessionScreen({ title, summary }) {
   );
 }
 
+/**
+ * Route lists are UX/navigation guards only. Real enforcement is on the API (e.g. recruiter endpoints use
+ * `require_role`); a crafted URL must not grant data access without a valid session and role.
+ */
 function blockedPathsForRole(role) {
   if (role === "student") {
-    return ["/university-profile", "/programs", "/change-history", "/applicants", "/users", "/templates", "/governance", "/analytics"];
+    return [
+      "/university-profile",
+      "/programs",
+      "/change-history",
+      "/applicants",
+      "/users",
+      "/templates",
+      "/governance",
+      "/analytics",
+      "/listings",
+      "/inbox",
+      "/inbox/:applicationId",
+      "/settings",
+      "/application-details",
+    ];
   }
 
   if (role === "recruiter") {
     return ["/discovery", "/shortlist", "/compare", "/applications", "/applications/:appId", "/timeline", "/documents", "/planning", "/profile", "/users", "/templates", "/governance", "/analytics"];
   }
 
-  return ["/discovery", "/shortlist", "/compare", "/applications", "/applications/:appId", "/timeline", "/documents", "/planning", "/profile", "/university-profile", "/programs", "/change-history", "/applicants"];
+  return [
+    "/discovery",
+    "/shortlist",
+    "/compare",
+    "/applications",
+    "/applications/:appId",
+    "/timeline",
+    "/documents",
+    "/planning",
+    "/profile",
+    "/university-profile",
+    "/programs",
+    "/change-history",
+    "/applicants",
+    "/listings",
+    "/inbox",
+    "/inbox/:applicationId",
+    "/settings",
+    "/application-details",
+  ];
 }
 
-function recruiterRoutes() {
+function recruiterRoutes(currentUser) {
   return [
     {
       path: "/",
-      label: "Home",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter Home"
-          title="Recruiter workspace"
-          summary="Recruiters should land in their own workspace, not in applicant features. These tabs are placeholders for the recruiter surface described in the sprint docs."
-          highlights={[
-            { title: "University Profile", text: "Create and manage the university identity that applicants can trust and view." },
-            { title: "Programs", text: "Maintain program details, deadlines, and visible requirements for applicants." },
-            { title: "Change History", text: "Track who changed program details and when key fields were updated." },
-            { title: "Applicants", text: "Review inbound applicant activity and program-level interest in one place." },
-          ]}
-        />
-      ),
+      label: "Dashboard",
+      element: <RecruiterDashboardPage currentUser={currentUser} />,
     },
     {
-      path: "/university-profile",
-      label: "University Profile",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="University profile"
-          summary="This tab is reserved for recruiter-owned institution details and branding."
-          highlights={[
-            { title: "Identity", text: "University name, location, and profile copy should live here." },
-            { title: "Trust", text: "Applicants should see recruiter-managed information, not student-side placeholders." },
-          ]}
-        />
-      ),
+      path: "/listings",
+      label: "My listings",
+      element: <RecruiterMyListingsPage />,
     },
     {
-      path: "/programs",
-      label: "Programs",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="Program management"
-          summary="This area is the future home for recruiter editing of program details, deadlines, and application requirements."
-          highlights={[
-            { title: "Catalog updates", text: "Edit program content and publish deadline changes." },
-            { title: "Requirement accuracy", text: "Keep applicant-facing program data current and trustworthy." },
-          ]}
-        />
-      ),
+      path: "/programs/:listingId",
+      navTo: "/programs/new",
+      navMatchPrefix: "/programs",
+      label: "Listing editor",
+      element: <RecruiterProgramSettingsPage currentUser={currentUser} />,
     },
     {
-      path: "/change-history",
-      label: "Change History",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="Change history"
-          summary="Sprint 2 calls for a basic history trail on recruiter updates. This tab reserves the correct home for that feature."
-          highlights={[
-            { title: "Audit trail", text: "Record who changed a program, what changed, and when it changed." },
-          ]}
-        />
-      ),
+      path: "/inbox",
+      label: "Applications",
+      element: <RecruiterInboxPage />,
     },
     {
-      path: "/applicants",
-      label: "Applicants",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Recruiter"
-          title="Applicant pipeline"
-          summary="Recruiter-facing applicant tools are not implemented yet, but this tab belongs in the recruiter workspace rather than the applicant shell."
-          highlights={[
-            { title: "Pipeline view", text: "Future recruiter review of applicant demand and status signals can live here." },
-          ]}
-        />
-      ),
+      path: "/settings",
+      label: "Settings",
+      element: <RecruiterSettingsPage currentUser={currentUser} />,
     },
   ];
 }
@@ -340,7 +336,7 @@ export default function App() {
     currentUser?.role === "student"
       ? studentRoutes
       : currentUser?.role === "recruiter"
-        ? recruiterRoutes()
+        ? recruiterRoutes(currentUser)
         : adminRoutes();
 
   if (authState === "loading") {
@@ -385,6 +381,13 @@ export default function App() {
         {currentUser.role === "student" ? <Route path="/applications/:appId" element={<ApplicationDetailPage />} /> : null}
         {currentUser.role === "student" ? <Route path="/timeline" element={<TimelineRedirect />} /> : null}
         {currentUser.role === "student" ? <Route path="/documents" element={<DocumentsRedirect />} /> : null}
+        {currentUser.role === "recruiter" ? (
+          <>
+            <Route path="/programs" element={<Navigate to="/programs/new" replace />} />
+            <Route path="/application-details" element={<RecruiterApplicationDetailsPage currentUser={currentUser} />} />
+            <Route path="/inbox/:applicationId" element={<RecruiterApplicantDetailPage />} />
+          </>
+        ) : null}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

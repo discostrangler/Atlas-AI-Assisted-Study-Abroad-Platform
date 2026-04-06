@@ -1,0 +1,46 @@
+/**
+ * API boundary: all HTTP calls to the backend (middleware) go through here.
+ * UI code should import domain modules (profileApi, recruiterApi), not fetch() URLs directly.
+ */
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
+
+export function getApiBaseUrl() {
+  return API_BASE_URL;
+}
+
+/**
+ * JSON request/response helper. Auth/session is enforced server-side; this only forwards cookies.
+ */
+export async function fetchJson(path, options = {}) {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+    credentials: "same-origin",
+    ...options,
+  });
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.detail || data.message || `Request failed ${response.status}`);
+  }
+
+  if (response.status === 204) {
+    return null;
+  }
+
+  return response.json();
+}
+
+export async function fetchForm(path, options) {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    credentials: "same-origin",
+    ...options,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.detail || data.message || `Request failed ${response.status}`);
+  }
+  return data;
+}
