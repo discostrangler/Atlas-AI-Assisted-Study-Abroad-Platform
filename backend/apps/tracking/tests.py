@@ -1,7 +1,10 @@
 from django.test import TestCase
+from django.contrib.auth import get_user_model
 
-from .models import Application, Task
+from .models import Application, Program, Shortlist, Task
 from .services import ensure_demo_data
+
+User = get_user_model()
 
 
 class TrackingPageTests(TestCase):
@@ -38,6 +41,15 @@ class TrackingPageTests(TestCase):
         )
         self.assertEqual(response.status_code, 201)
         return response.json()["id"]
+
+    def _login_superuser(self):
+        admin = User.objects.create_superuser(
+            username="admin",
+            email="admin@example.com",
+            password="pass123456",
+        )
+        self.client.force_login(admin)
+        return admin
 
     def test_tracking_pages_redirect_to_frontend(self):
         for path in (
@@ -77,3 +89,91 @@ class TrackingPageTests(TestCase):
         task.refresh_from_db()
         self.assertTrue(toggle_response.json()["completed"])
         self.assertTrue(task.completed)
+
+    def test_programs_api_recruiter_can_create_and_manage_own_program(self):
+        recruiter_id = self._signup_recruiter()
+
+        create_response = self.client.post(
+            "/api/programs",
+            data={
+                "name": "MSc Robotics",
+                "university": "Atlas University",
+                "country": "Canada",
+                "city": "Toronto",
+                "major": "Robotics",
+                "degree_level": "Master's",
+                "duration_years": 1,
+                "duration_months": 6,
+                "intake_season": "Fall",
+                "intake_year": 2027,
+                "deadline": "2027-01-31",
+                "english_requirement": "IELTS 6.5",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(create_response.status_code, 201)
+        program_id = create_response.json()["id"]
+        self.assertEqual(create_response.json()["created_by_user_id"], recruiter_id)
+        self.assertTrue(create_response.json()["is_active"])
+
+        patch_response = self.client.patch(
+            f"/api/programs/{program_id}",
+            data={"major": "Autonomous Systems"},
+            content_type="application/json",
+        )
+        self.assertEqual(patch_response.status_code, 200)
+        self.assertEqual(patch_response.json()["major"], "Autonomous Systems")
+
+        delete_response = self.client.delete(f"/api/programs/{program_id}")
+        self.assertEqual(delete_response.status_code, 200)
+        self.assertFalse(delete_response.json()["is_active"])
+
+        activate_response = self.client.patch(
+            f"/api/programs/{program_id}",
+            data={"is_active": True},
+            content_type="application/json",
+        )
+        self.assertEqual(activate_response.status_code, 200)
+        self.assertTrue(activate_response.json()["is_active"])
+
+        hard_delete_response = self.client.delete(f"/api/programs/{program_id}?hard=1")
+        self.assertEqual(hard_delete_response.status_code, 200)
+        self.assertTrue(hard_delete_response.json()["deleted"])
+        self.assertFalse(Program.objects.filter(id=program_id).exists())
+
+    def test_programs_api_admin_can_manage_any_program(self):
+        self._signup_recruiter()
+        program = Program.objects.create(
+            name="MS Information Systems",
+            university="Atlas University",
+            country="USA",
+            major="Information Systems",
+            intake_term="Spring 2028",
+        )
+
+        self.client.post("/api/auth/logout", data="{}", content_type="application/json")
+        self._login_superuser()
+
+        patch_response = self.client.patch(
+            f"/api/programs/{program.id}",
+            data={"country": "United States"},
+            content_type="application/json",
+        )
+        self.assertEqual(patch_response.status_code, 200)
+        self.assertEqual(patch_response.json()["country"], "United States")
+
+    def test_inactive_program_cannot_be_shortlisted(self):
+        self._signup_student()
+        inactive_program = Program.objects.create(
+            name="MSc ML",
+            university="Old University",
+            country="UK",
+            is_active=False,
+        )
+        response = self.client.post(
+            "/api/shortlist",
+            data={"program_id": inactive_program.id},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(Shortlist.objects.filter(program=inactive_program).exists())

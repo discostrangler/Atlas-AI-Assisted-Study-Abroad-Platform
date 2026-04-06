@@ -10,6 +10,8 @@ urlpatterns = [
     path("applications/<int:app_id>/documents", views.application_documents_fragment),
     path("api/shortlist", views.api_add_to_shortlist),
     path("api/shortlist/<int:program_id>", views.api_remove_from_shortlist),
+    path("api/programs", views.api_programs),
+    path("api/programs/<int:program_id>", views.api_program_detail),
     path("api/applications/overview", views.api_applications_overview),
     path("api/applications", views.api_create_application),
     path("api/applications/<int:app_id>", views.api_application_detail),

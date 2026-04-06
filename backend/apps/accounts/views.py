@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 from django.conf import settings
@@ -140,6 +141,35 @@ def _normalize_target_degrees(values) -> tuple[list[str], str | None]:
         if normalized not in cleaned:
             cleaned.append(normalized)
     return cleaned, None
+
+
+def _ensure_bootstrap_admin():
+    """Ensure an initial admin exists when auth_user is empty."""
+    if User.objects.exists():
+        return
+
+    email = "admin@atlas.local"
+    full_name = "Bootstrap Admin"
+    first_name, last_name = _split_name(full_name)
+
+    with transaction.atomic():
+        user = User(
+            id=1,
+            username=email,
+            email=email,
+            first_name=first_name,
+            last_name=last_name,
+            is_staff=True,
+            is_superuser=True,
+            is_active=True,
+        )
+        user.set_unusable_password()
+        user.save(force_insert=True)
+        AccountProfile.objects.create(
+            user=user,
+            role=UserRole.ADMIN,
+            full_name=full_name,
+        )
 
 
 @csrf_exempt
@@ -317,7 +347,22 @@ def _clear_session_user(request):
 
 
 def _account_from_session(request) -> AccountProfile | None:
-    return get_session_account(request)
+    account = get_session_account(request)
+    if account:
+        return account
+    request_user = getattr(request, "user", None)
+    if request_user and request_user.is_authenticated and request_user.is_superuser:
+        return SimpleNamespace(user=request_user, user_id=request_user.id, role=UserRole.ADMIN)
+    return None
+
+
+def _require_admin_access(request):
+    session_account = _account_from_session(request)
+    if not session_account:
+        return None, JsonResponse({"detail": "Not authenticated"}, status=401)
+    if session_account.role != UserRole.ADMIN and not getattr(session_account.user, "is_superuser", False):
+        return None, JsonResponse({"detail": "Access denied"}, status=403)
+    return session_account, None
 
 
 def _ensure_profile_access(request, user_id: int):
@@ -431,7 +476,12 @@ def api_profile_photo(request, user_id: int):
 
     account = _get_account_by_user_id(user_id)
     if not account:
-        return JsonResponse({"detail": "Profile not found"}, status=404)
+        user = User.objects.filter(id=user_id).first()
+        if not user:
+            return JsonResponse({"detail": "Profile not found"}, status=404)
+        default_role = UserRole.ADMIN if user.is_superuser else UserRole.STUDENT
+        default_name = user.get_full_name().strip() or user.username
+        account = _ensure_role_profile(user, default_role, default_name)
 
     upload = request.FILES.get("file")
     if not upload:
@@ -460,6 +510,8 @@ def api_login(request):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
 
+    _ensure_bootstrap_admin()
+
     body = _json_body(request)
     email = _normalize_email(body.get("email"))
     raw_user_id = body.get("user_id")
@@ -477,6 +529,8 @@ def api_login(request):
 
     if not account:
         return JsonResponse({"detail": "User not found"}, status=404)
+    if not account.user.is_active:
+        return JsonResponse({"detail": "Account is deactivated"}, status=403)
 
     _set_session_user(request, account.user_id)
     return JsonResponse({"logged_in": True, "user_id": account.user_id})
@@ -493,7 +547,197 @@ def api_logout(request):
 def api_me(request):
     if request.method != "GET":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
+    _ensure_bootstrap_admin()
     account = _account_from_session(request)
     if not account:
         return JsonResponse({"detail": "Not authenticated"}, status=401)
+    if not account.user.is_active:
+        _clear_session_user(request)
+        return JsonResponse({"detail": "Account is deactivated"}, status=401)
     return JsonResponse(_serialize_user(account.user, account))
+
+
+def _serialize_user_for_admin(user: User) -> dict:
+    account = _get_account_by_user_id(user.id)
+    payload = {
+        "id": user.id,
+        "email": user.email,
+        "is_active": user.is_active,
+        "role": UserRole.ADMIN if user.is_superuser else (account.role if account else ""),
+        "full_name": account.full_name if account else user.get_full_name(),
+    }
+    return payload
+
+
+def _serialize_user_detail_for_admin(user: User) -> dict:
+    payload = _serialize_user_for_admin(user)
+    account = _get_account_by_user_id(user.id)
+    payload.update(
+        {
+            "username": user.username,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "is_staff": user.is_staff,
+            "is_superuser": user.is_superuser,
+            "profile": _serialize_user(user, account).get("profile", {}) if account else {},
+            "student_activity": {"shortlisted": [], "applications": []},
+            "recruiter_activity": {"programs": []},
+        }
+    )
+
+    if account and account.role == UserRole.STUDENT:
+        from apps.tracking.models import Application, Program
+
+        shortlisted = (
+            Program.objects.filter(shortlist_items__user_id=user.id, is_active=True)
+            .order_by("name")
+            .values("id", "name", "university", "country")
+        )
+        applications = (
+            Application.objects.filter(user_id=user.id)
+            .select_related("program")
+            .order_by("-updated_at")
+        )
+        payload["student_activity"] = {
+            "shortlisted": list(shortlisted),
+            "applications": [
+                {
+                    "id": app.id,
+                    "status": app.status,
+                    "program": {
+                        "id": app.program_id,
+                        "name": app.program.name,
+                        "university": app.program.university,
+                    },
+                }
+                for app in applications
+            ],
+        }
+    elif account and account.role == UserRole.RECRUITER:
+        from apps.tracking.models import Program
+
+        recruiter_programs = (
+            Program.objects.filter(created_by_id=user.id)
+            .order_by("name")
+            .values("id", "name", "university", "is_active")
+        )
+        payload["recruiter_activity"] = {"programs": list(recruiter_programs)}
+
+    return payload
+
+
+def _ensure_role_profile(user: User, role: str, full_name: str):
+    account, _ = AccountProfile.objects.get_or_create(
+        user=user,
+        defaults={"role": role, "full_name": full_name},
+    )
+    if account.role != role:
+        account.role = role
+        account.save(update_fields=["role", "updated_at"])
+
+    if role == UserRole.STUDENT:
+        StudentProfile.objects.get_or_create(account=account)
+    elif role == UserRole.RECRUITER:
+        RecruiterProfile.objects.get_or_create(account=account, defaults={"university_name": "Unknown University"})
+    return account
+
+
+def api_admin_users(request):
+    _, error = _require_admin_access(request)
+    if error:
+        return error
+
+    if request.method != "GET":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+
+    users = User.objects.order_by("id")
+    return JsonResponse({"users": [_serialize_user_for_admin(user) for user in users]})
+
+
+@csrf_exempt
+def api_admin_user_detail(request, user_id: int):
+    session_account, error = _require_admin_access(request)
+    if error:
+        return error
+
+    user = User.objects.filter(id=user_id).first()
+    if not user:
+        return JsonResponse({"detail": "User not found"}, status=404)
+
+    if request.method == "GET":
+        return JsonResponse(_serialize_user_detail_for_admin(user))
+
+    if request.method == "DELETE":
+        if session_account.user_id == user.id:
+            return JsonResponse({"detail": "Admin cannot deactivate or delete own account"}, status=400)
+        hard = str(request.GET.get("hard", "")).lower() in {"1", "true", "yes"}
+        if not hard:
+            user.is_active = False
+            user.save(update_fields=["is_active"])
+            return JsonResponse({"id": user.id, "is_active": user.is_active}, status=200)
+        deleted_id = user.id
+        user.delete()
+        return JsonResponse({"deleted": True, "id": deleted_id}, status=200)
+
+    if request.method != "PATCH":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+
+    body = _json_body(request)
+
+    if "email" in body and body["email"]:
+        email = _normalize_email(body["email"])
+        if User.objects.exclude(id=user.id).filter(email=email).exists():
+            return JsonResponse({"detail": "Email already exists"}, status=409)
+        user.email = email
+        user.username = email
+    if "is_active" in body:
+        if session_account.user_id == user.id and bool(body["is_active"]) is False:
+            return JsonResponse({"detail": "Admin cannot deactivate own account"}, status=400)
+        user.is_active = bool(body["is_active"])
+    if "is_staff" in body:
+        user.is_staff = bool(body["is_staff"])
+    if "is_superuser" in body:
+        user.is_superuser = bool(body["is_superuser"])
+        if user.is_superuser:
+            user.is_staff = True
+    user.save()
+
+    role = body.get("role")
+    full_name = (body.get("full_name") or "").strip()
+    if not full_name:
+        full_name = user.get_full_name().strip() or user.username
+
+    if user.is_superuser:
+        role = UserRole.ADMIN
+    elif role not in (UserRole.STUDENT, UserRole.RECRUITER, UserRole.ADMIN):
+        account = _get_account_by_user_id(user.id)
+        role = account.role if account else UserRole.STUDENT
+
+    account = _ensure_role_profile(user, role, full_name)
+    if account.full_name != full_name:
+        account.full_name = full_name
+        account.save(update_fields=["full_name", "updated_at"])
+
+    if role == UserRole.RECRUITER and isinstance(body.get("profile"), dict):
+        recruiter = getattr(account, "recruiter_profile", None)
+        if recruiter:
+            recruiter.university_name = (body["profile"].get("university_name") or recruiter.university_name or "Unknown University").strip()
+            recruiter.job_title = (body["profile"].get("job_title") or recruiter.job_title or "").strip()
+            recruiter.department = (body["profile"].get("department") or recruiter.department or "").strip()
+            recruiter.work_email = _normalize_email(body["profile"].get("work_email")) if body["profile"].get("work_email") else recruiter.work_email
+            recruiter.save()
+
+    if role == UserRole.STUDENT and isinstance(body.get("profile"), dict):
+        student = getattr(account, "student_profile", None)
+        if student:
+            if "citizenship" in body["profile"]:
+                student.citizenship = (body["profile"].get("citizenship") or "").strip()
+            if "current_education" in body["profile"]:
+                student.current_education = (body["profile"].get("current_education") or "").strip()
+            if "target_country" in body["profile"]:
+                student.target_country = (body["profile"].get("target_country") or "").strip()
+            if "target_degrees" in body["profile"] and isinstance(body["profile"]["target_degrees"], list):
+                student.target_degrees = body["profile"]["target_degrees"]
+            student.save()
+
+    return JsonResponse(_serialize_user_detail_for_admin(user))
