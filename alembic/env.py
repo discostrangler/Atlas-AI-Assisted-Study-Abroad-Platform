@@ -24,6 +24,8 @@ target_metadata = Base.metadata
 _database_url = settings.database_url
 if _database_url.startswith("sqlite+aiosqlite"):
     _database_url = _database_url.replace("sqlite+aiosqlite", "sqlite", 1)
+elif _database_url.startswith("postgresql+asyncpg"):
+    _database_url = _database_url.replace("postgresql+asyncpg", "postgresql+psycopg", 1)
 config.set_main_option("sqlalchemy.url", _database_url)
 
 

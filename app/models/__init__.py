@@ -7,6 +7,11 @@ from app.models.shortlist import Shortlist
 from app.models.document import Document, DocumentVersion
 from app.models.milestone import Milestone, Task
 from app.models.program import Program
+from app.models.planning import (
+    PlanningAssistantMessage,
+    PlanningPlan,
+    PlanningPlanItem,
+)
 from app.models.recruiter_profile import RecruiterProfile
 from app.models.student_profile import StudentProfile
 from app.models.user import User
@@ -21,6 +26,9 @@ __all__ = [
     "Task",
     "Document",
     "DocumentVersion",
+    "PlanningPlan",
+    "PlanningPlanItem",
+    "PlanningAssistantMessage",
     "StudentProfile",
     "RecruiterProfile",
 ]
