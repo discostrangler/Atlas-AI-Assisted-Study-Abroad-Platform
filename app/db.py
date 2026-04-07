@@ -17,6 +17,7 @@ engine = create_async_engine(
     settings.database_url,
     echo=settings.debug,
     connect_args=_connect_args,
+    pool_pre_ping=True,
 )
 
 async_session_maker = async_sessionmaker(
@@ -35,7 +36,9 @@ class Base(DeclarativeBase):
 
 
 async def init_db() -> None:
-    """Create all tables. Call at startup."""
+    """Create tables automatically only for local/dev workflows."""
+    if not settings.auto_create_schema:
+        return
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 

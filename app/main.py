@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -22,9 +22,17 @@ from app.planning_service import (
 from app.core.config import settings
 from app.core.exceptions import AppError, NotFoundError
 from app.core.logging import get_logger, setup_logging
-from app.db import init_db
+from app.db import get_db, init_db
+from app.api.deps import get_current_user_id
 from app.routers.onboarding import router as onboarding_router
 from app.routers.users import router as users_router
+from app.services.planning_store_service import (
+    append_assistant_messages,
+    persist_plan_revision,
+    save_plan_customization,
+    serialize_current_plan,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
@@ -607,6 +615,20 @@ app.include_router(users_router)
 class PlanningRequest(BaseModel):
     application_id: str
     pace: str = "balanced"
+    regenerate: bool = False
+
+
+class PlanningSaveRequest(BaseModel):
+    application_id: str
+    pace: str = "balanced"
+    plan_items: list[dict]
+
+
+class PlanningAssistantRequest(BaseModel):
+    application_id: str
+    pace: str = "balanced"
+    question: str
+    plan_items: list[dict] = []
 
 
 def render_page(request: Request, slug: str) -> HTMLResponse:
@@ -649,9 +671,23 @@ async def planning_overview() -> dict:
 
 
 @app.post("/api/planning/generate")
-async def generate_plan(payload: PlanningRequest) -> dict:
+async def generate_plan(
+    payload: PlanningRequest,
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+) -> dict:
     try:
-        return generate_personalized_plan(payload.application_id, payload.pace)
+        generated = generate_personalized_plan(
+            payload.application_id,
+            payload.pace,
+            use_cache=not payload.regenerate,
+        )
+        return await persist_plan_revision(
+            session,
+            user_id=user_id,
+            plan_payload=generated,
+            source="generated",
+        )
     except PlanningConfigError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except PlanningGenerationError as error:
@@ -660,6 +696,73 @@ async def generate_plan(payload: PlanningRequest) -> dict:
         raise HTTPException(
             status_code=404, detail=f"Planning resource not found: {error.args[0]}"
         ) from error
+
+
+@app.get("/api/planning/current")
+async def current_plan(
+    application_id: str,
+    pace: str = "balanced",
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+) -> dict:
+    plan = await serialize_current_plan(session, user_id, application_id, pace)
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    return plan
+
+
+@app.post("/api/planning/save")
+async def save_plan(
+    payload: PlanningSaveRequest,
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+) -> dict:
+    try:
+        return await save_plan_customization(
+            session,
+            user_id=user_id,
+            application_ref=payload.application_id,
+            pace_key=payload.pace,
+            plan_items=payload.plan_items,
+        )
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=str(error.args[0])) from error
+
+
+@app.post("/api/planning/assistant")
+async def planning_assistant(
+    payload: PlanningAssistantRequest,
+    session: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+) -> dict:
+    try:
+        current = await serialize_current_plan(
+            session, user_id, payload.application_id, payload.pace
+        )
+        if not current:
+            raise KeyError("Plan not found")
+
+        reply = (
+            "Stored your planning note. The current backend persists the assistant exchange "
+            "and keeps your latest saved plan revision. Save your draft changes if you want "
+            "the edited plan items themselves persisted as a new revision."
+        )
+        persisted = await append_assistant_messages(
+            session,
+            user_id=user_id,
+            application_ref=payload.application_id,
+            pace_key=payload.pace,
+            question=payload.question,
+            reply=reply,
+            plan_changes=[],
+        )
+        return {
+            "reply": reply,
+            "plan_changes": [],
+            "assistant_messages": persisted.get("assistant_messages", []),
+        }
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=str(error.args[0])) from error
 
 
 @app.get("/api/planning/export.ics")
