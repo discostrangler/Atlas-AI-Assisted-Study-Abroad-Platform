@@ -14,6 +14,9 @@ from apps.accounts.auth import require_authenticated_account, require_role
 from apps.accounts.models import UserRole
 from config.page_data import APP_NAME, APP_TAGLINE, PAGES, build_nav
 
+from .ai_common import TrackingAssistantConfigError, TrackingAssistantGenerationError
+from .compare_ai import ask_compare_assistant
+from .discovery_ai import ask_discovery_summary, rank_discovery_programs
 from .models import ApplicationStatus, MilestoneStatus, Program
 from .services import (
     add_document_version,
@@ -268,6 +271,87 @@ def application_documents_fragment(request, app_id: int):
         raise Http404("Application not found")
     mappings = get_application_documents(user, app_id)
     return render(request, "partials/app_documents.html", {"application": application, "mappings": mappings})
+
+
+@csrf_exempt
+def api_discovery_summary(request):
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+    user, error = _get_student_user(request)
+    if error:
+        return error
+
+    payload = _json_body(request)
+    try:
+        return JsonResponse(
+            ask_discovery_summary(
+                user=user,
+                user_profile=payload.get("user_profile"),
+                filters=payload.get("filters"),
+                programs=payload.get("programs"),
+                question=payload.get("question", ""),
+                history=payload.get("history"),
+            )
+        )
+    except ValueError as error:
+        return JsonResponse({"detail": str(error)}, status=400)
+    except TrackingAssistantConfigError as error:
+        return JsonResponse({"detail": str(error)}, status=503)
+    except TrackingAssistantGenerationError as error:
+        return JsonResponse({"detail": str(error)}, status=502)
+
+
+@csrf_exempt
+def api_discovery_rank(request):
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+    user, error = _get_student_user(request)
+    if error:
+        return error
+
+    payload = _json_body(request)
+    try:
+        return JsonResponse(
+            rank_discovery_programs(
+                user=user,
+                user_profile=payload.get("user_profile"),
+                filters=payload.get("filters"),
+                programs=payload.get("programs"),
+            )
+        )
+    except ValueError as error:
+        return JsonResponse({"detail": str(error)}, status=400)
+    except TrackingAssistantConfigError as error:
+        return JsonResponse({"detail": str(error)}, status=503)
+    except TrackingAssistantGenerationError as error:
+        return JsonResponse({"detail": str(error)}, status=502)
+
+
+@csrf_exempt
+def api_compare_assistant(request):
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+    user, error = _get_student_user(request)
+    if error:
+        return error
+
+    payload = _json_body(request)
+    try:
+        return JsonResponse(
+            ask_compare_assistant(
+                user=user,
+                user_profile=payload.get("user_profile"),
+                programs=payload.get("programs"),
+                question=payload.get("question", ""),
+                history=payload.get("history"),
+            )
+        )
+    except ValueError as error:
+        return JsonResponse({"detail": str(error)}, status=400)
+    except TrackingAssistantConfigError as error:
+        return JsonResponse({"detail": str(error)}, status=503)
+    except TrackingAssistantGenerationError as error:
+        return JsonResponse({"detail": str(error)}, status=502)
 
 
 def api_applications_overview(request):
