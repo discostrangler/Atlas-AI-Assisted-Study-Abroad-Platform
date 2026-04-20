@@ -16,6 +16,16 @@ const defaultFilters = {
   sortBy: "match",
 };
 
+function buildDefaultFilters(currentUser, availableCountries = []) {
+  const targetCountry = currentUser?.profile?.target_country?.trim();
+  const hasTargetCountry = targetCountry && availableCountries.includes(targetCountry);
+
+  return {
+    ...defaultFilters,
+    country: hasTargetCountry ? targetCountry : "All",
+  };
+}
+
 const DISCOVERY_STARTER_PROMPTS = [
   "Why were these picks recommended?",
   "Which one is best for my budget?",
@@ -54,7 +64,11 @@ export default function DiscoveryPage({
   onToggleShortlist,
   onToggleCompare,
 }) {
-  const [filters, setFilters] = useState(defaultFilters);
+  const countries = ["All", ...new Set(programs.map((program) => program.country))];
+  const availableCountries = countries.filter((country) => country !== "All");
+  const selectedTargetCountry = currentUser?.profile?.target_country?.trim() || "";
+  const profileCountryAvailable = Boolean(selectedTargetCountry && availableCountries.includes(selectedTargetCountry));
+  const [filters, setFilters] = useState(() => buildDefaultFilters(currentUser, availableCountries));
   const [assistantMessages, setAssistantMessages] = useState([]);
   const [assistantQuestion, setAssistantQuestion] = useState("");
   const [assistantState, setAssistantState] = useState("idle");
@@ -64,9 +78,21 @@ export default function DiscoveryPage({
   const [rankingSummary, setRankingSummary] = useState("");
   const [recommendedPrograms, setRecommendedPrograms] = useState([]);
 
-  const countries = ["All", ...new Set(programs.map((program) => program.country))];
   const subjects = ["All", ...new Set(programs.map((program) => program.subject))];
   const intakes = ["All", ...new Set(programs.map((program) => program.intake))];
+
+  useEffect(() => {
+    setFilters((currentFilters) => {
+      const nextCountry = profileCountryAvailable ? selectedTargetCountry : "All";
+      if (currentFilters.country === nextCountry) {
+        return currentFilters;
+      }
+      return {
+        ...currentFilters,
+        country: nextCountry,
+      };
+    });
+  }, [profileCountryAvailable, selectedTargetCountry]);
 
   const filteredPrograms = sortPrograms(
     programs.filter((program) => {
@@ -184,7 +210,7 @@ export default function DiscoveryPage({
   }
 
   function resetFilters() {
-    setFilters(defaultFilters);
+    setFilters(buildDefaultFilters(currentUser, availableCountries));
   }
 
   async function submitQuestion(questionText) {
@@ -392,6 +418,12 @@ export default function DiscoveryPage({
             <div>
               <p className="list-label">Program results</p>
               <h2>{filteredPrograms.length} matching programs</h2>
+              {selectedTargetCountry ? (
+                <p className="support-text">
+                  Profile target country: {selectedTargetCountry}
+                  {!profileCountryAvailable ? " (no current matches, showing all countries)" : ""}
+                </p>
+              ) : null}
             </div>
 
             <label className="field-inline">

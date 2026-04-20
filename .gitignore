@@ -1,5 +1,6 @@
 .DS_Store
 .env
+.env.*
 __pycache__/
 .pytest_cache/
 .venv/
@@ -11,6 +12,5 @@ dist/
 frontend/node_modules/
 frontend/dist/
 uploads/
-.env
 backend/db.sqlite3
 backend/staticfiles/
