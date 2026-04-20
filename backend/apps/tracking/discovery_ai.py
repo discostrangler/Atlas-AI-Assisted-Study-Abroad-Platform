@@ -1,170 +1,260 @@
 from __future__ import annotations
 
-import json
-import os
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
-
-class DiscoverySummaryConfigError(RuntimeError):
-    pass
+from .ai_common import build_student_profile_snapshot, call_gemini_json_response
 
 
-class DiscoverySummaryGenerationError(RuntimeError):
-    pass
-
-
-class MessageModel(BaseModel):
-    role: str = Field(pattern="^(user|assistant)$")
+class DiscoveryHistoryMessageModel(BaseModel):
+    role: Literal["user", "assistant"]
     text: str = Field(min_length=1, max_length=1200)
 
 
-class ProgramReasonModel(BaseModel):
-    program_id: str = Field(min_length=1, max_length=64)
-    title: str = Field(min_length=4, max_length=160)
-    reason: str = Field(min_length=20, max_length=280)
+class DiscoveryFiltersModel(BaseModel):
+    query: str = Field(default="", max_length=120)
+    country: str = Field(default="All", max_length=80)
+    subject: str = Field(default="All", max_length=120)
+    intake: str = Field(default="All", max_length=80)
+    tuitionMax: int = Field(default=40000, ge=0, le=250000)
+    eligibleOnly: bool = False
+    scholarshipOnly: bool = False
+    internshipOnly: bool = False
+    sortBy: str = Field(default="match", max_length=32)
 
 
-class DiscoveryChatResponseModel(BaseModel):
-    reply: str = Field(min_length=20, max_length=1200)
-    follow_up_suggestions: list[str] = Field(min_length=2, max_length=4)
-    program_reasons: list[ProgramReasonModel] = Field(default_factory=list, max_length=3)
+class DiscoveryProgramModel(BaseModel):
+    id: int
+    university: str = Field(default="", max_length=255)
+    program: str = Field(default="", max_length=255)
+    country: str = Field(default="", max_length=120)
+    city: str = Field(default="", max_length=120)
+    degreeLevel: str = Field(default="", max_length=80)
+    subject: str = Field(default="", max_length=120)
+    tuition: int = Field(default=0, ge=0, le=500000)
+    livingCost: int = Field(default=0, ge=0, le=500000)
+    duration: str = Field(default="", max_length=80)
+    intake: str = Field(default="", max_length=80)
+    deadline: str = Field(default="", max_length=80)
+    rankingBand: str = Field(default="", max_length=80)
+    scholarship: bool = False
+    internship: bool = False
+    minGpa: float = Field(default=0, ge=0, le=10)
+    englishRequirement: str = Field(default="", max_length=120)
+    eligible: bool = False
+    matchScore: int = Field(default=0, ge=0, le=100)
+    fitReasons: list[str] = Field(default_factory=list, max_length=5)
+    cautions: list[str] = Field(default_factory=list, max_length=5)
 
 
-def _discovery_model() -> str:
-    return os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+class DiscoveryProgramReasonModel(BaseModel):
+    program_id: int
+    reason: str = Field(min_length=12, max_length=220)
 
 
-def _discovery_ready() -> bool:
-    return bool(os.getenv("GEMINI_API_KEY"))
+class DiscoveryRankedProgramModel(BaseModel):
+    program_id: int
+    match_score: int = Field(ge=1, le=100)
+    reason: str = Field(min_length=12, max_length=220)
+    cautions: list[str] = Field(default_factory=list, max_length=3)
 
 
-def _trim_text(value: object, max_length: int, fallback: str) -> str:
-    text = str(value).strip() if value is not None else fallback
-    if not text:
-        text = fallback
-    return text[:max_length]
+class DiscoveryRankingResponseModel(BaseModel):
+    ranked_programs: list[DiscoveryRankedProgramModel] = Field(min_length=1, max_length=3)
+    summary: str = Field(min_length=20, max_length=320)
 
 
-def generate_discovery_chat_reply(
-    *,
-    user_profile: dict | None,
-    filters: dict | None,
-    programs: list[dict] | None,
-    question: str | None = None,
-    history: list[dict] | None = None,
-) -> dict:
-    candidate_programs = [program for program in (programs or []) if isinstance(program, dict)]
-    if not candidate_programs:
-        raise ValueError("At least one recommended program is required")
+class DiscoveryAssistantResponseModel(BaseModel):
+    reply: str = Field(min_length=20, max_length=1400)
+    follow_up_suggestions: list[str] = Field(default_factory=list, max_length=4)
+    program_reasons: list[DiscoveryProgramReasonModel] = Field(default_factory=list, max_length=4)
 
-    normalized_question = str(question or "").strip()
-    if not normalized_question:
-        normalized_question = "Why were these current AI picks recommended for me?"
 
-    if not _discovery_ready():
-        raise DiscoverySummaryConfigError("GEMINI_API_KEY is not set. Configure it before requesting AI discovery summaries.")
-
-    try:
-        from google import genai
-    except ImportError as error:
-        raise DiscoverySummaryConfigError("The google-genai package is not installed. Run pip install -r requirements.txt.") from error
-
-    validated_history = []
-    for item in (history or [])[-8:]:
-        if not isinstance(item, dict):
+def _normalize_history(history: list[dict] | None) -> list[dict]:
+    sanitized: list[dict] = []
+    for item in history or []:
+        try:
+            message = DiscoveryHistoryMessageModel.model_validate(item)
+        except Exception:
             continue
-        role = str(item.get("role") or "").strip()
-        text = str(item.get("text") or "").strip()
-        if role not in {"user", "assistant"} or not text:
+        sanitized.append(message.model_dump())
+    return sanitized[-8:]
+
+
+def _normalize_programs(programs: list[dict] | None) -> list[dict]:
+    sanitized: list[dict] = []
+    for item in programs or []:
+        try:
+            program = DiscoveryProgramModel.model_validate(item)
+        except Exception:
             continue
-        validated_history.append({"role": role, "text": text[:1200]})
+        sanitized.append(program.model_dump())
+    return sanitized[:4]
 
-    client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
-    program_index = {
-        str(program.get("id") or "").strip(): {
-            "title": f"{program.get('program', 'Program')} at {program.get('university', 'Unknown university')}".strip(),
-        }
-        for program in candidate_programs
-        if str(program.get("id") or "").strip()
-    }
 
-    request_payload = {
-        "goal": "Act like a discovery assistant for graduate program recommendations and answer questions conversationally.",
-        "user_profile": user_profile or {},
-        "filters": filters or {},
-        "recommended_programs": candidate_programs[:3],
-        "conversation_history": validated_history,
-        "user_question": normalized_question,
-        "instructions": [
-            "Use only the supplied profile, filters, recommended programs, and chat history.",
-            "Answer like a helpful chat assistant, not a report.",
-            "Be specific about tradeoffs such as tuition, internships, deadlines, eligibility, location, and fit score when relevant.",
-            "Do not invent rankings, admissions rules, scholarships, or profile facts that are not present.",
-            "If the user asks for a comparison, contrast only the supplied recommended programs.",
-            "Return JSON only.",
+def _normalize_filters(filters: dict | None) -> dict:
+    model = DiscoveryFiltersModel.model_validate(filters or {})
+    return model.model_dump()
+
+
+def _default_follow_ups(programs: list[dict]) -> list[str]:
+    if len(programs) >= 3:
+        return [
+            "Which of these is the safest budget choice?",
+            "Which pick has the best internship upside?",
+            "What tradeoff should I watch before shortlisting?",
+        ]
+    return [
+        "What makes this program the strongest fit?",
+        "Is this option safe for my budget?",
+        "What should I verify before shortlisting it?",
+    ]
+
+
+def rank_discovery_programs(*, user, user_profile: dict | None, filters: dict | None, programs: list[dict] | None) -> dict:
+    normalized_programs = _normalize_programs(programs)
+    if not normalized_programs:
+        raise ValueError("At least one candidate program is required")
+
+    normalized_filters = _normalize_filters(filters)
+    server_profile = build_student_profile_snapshot(user)
+
+    payload = {
+        "goal": "Rank the strongest Discovery AI picks for the current student and explain why they surfaced.",
+        "system_instructions": [
+            "You are Atlas Discovery Ranking AI.",
+            "Use only the supplied student profile, active filters, and candidate programs.",
+            "Select up to 3 strongest programs from the supplied candidate list.",
+            "Prefer programs that align with the stated filters, budget ceiling, target country, target degree, eligibility, scholarships, internships, and realistic overall fit.",
+            "Do not invent facts or use outside knowledge.",
+            "Return concise, product-ready reasons, not essays.",
         ],
+        "response_contract": {
+            "ranked_programs": "Up to 3 programs ordered best-to-worst, each with program_id, 1-100 match_score, 1 short reason, and optional cautions.",
+            "summary": "Short overall summary of what the picks have in common.",
+        },
+        "ranking_context": {
+            "student_profile": server_profile,
+            "frontend_user_profile": user_profile or {},
+            "active_filters": normalized_filters,
+            "candidate_programs": normalized_programs[:12],
+        },
     }
 
-    try:
-        response = client.models.generate_content(
-            model=_discovery_model(),
-            contents=json.dumps(request_payload, indent=2),
-            config={
-                "temperature": 0.35,
-                "response_mime_type": "application/json",
-                "response_json_schema": DiscoveryChatResponseModel.model_json_schema(),
-            },
-        )
-    except Exception as error:
-        raise DiscoverySummaryGenerationError(f"Gemini discovery summary request failed: {error}") from error
+    response = call_gemini_json_response(
+        payload=payload,
+        response_model=DiscoveryRankingResponseModel,
+        error_context="Gemini discovery ranking",
+    )
 
-    response_text = getattr(response, "text", None)
-    if not response_text:
-        raise DiscoverySummaryGenerationError("Gemini did not return structured discovery chat content.")
-
-    try:
-        raw_payload = json.loads(response_text)
-    except Exception as error:
-        raise DiscoverySummaryGenerationError(f"Gemini returned invalid JSON output: {error}") from error
-
-    normalized_program_reasons = []
-    for item in raw_payload.get("program_reasons", []):
-        program_id = str(item.get("program_id") or "").strip()
-        if program_id not in program_index:
+    valid_program_ids = {program["id"] for program in normalized_programs}
+    ranked_programs = []
+    seen_ids = set()
+    for item in response.ranked_programs:
+        if item.program_id not in valid_program_ids or item.program_id in seen_ids:
             continue
-        normalized_program_reasons.append(
+        seen_ids.add(item.program_id)
+        ranked_programs.append(
             {
-                "program_id": program_id,
-                "title": _trim_text(item.get("title"), 160, program_index[program_id]["title"]),
-                "reason": _trim_text(item.get("reason"), 280, "This program aligns with the current filters and visible fit signals."),
+                "program_id": item.program_id,
+                "match_score": int(item.match_score),
+                "reason": item.reason.strip(),
+                "cautions": [caution.strip()[:140] for caution in item.cautions if caution.strip()][:3],
             }
         )
 
-    normalized_payload = {
-        "reply": _trim_text(
-            raw_payload.get("reply"),
-            1200,
-            "These picks rose because they fit the current constraints better than the rest of the visible results.",
-        ),
-        "follow_up_suggestions": [
-            _trim_text(item, 120, "What tradeoff should I watch here?")
-            for item in raw_payload.get("follow_up_suggestions", [])[:4]
-        ],
-        "program_reasons": normalized_program_reasons[:3],
+    if not ranked_programs:
+        fallback = normalized_programs[:3]
+        ranked_programs = [
+            {
+                "program_id": program["id"],
+                "match_score": max(60, min(95, 82 - index * 6)),
+                "reason": f"Matches your current filters for {program['program']} at {program['university']}.",
+                "cautions": [],
+            }
+            for index, program in enumerate(fallback)
+        ]
+
+    return {
+        "summary": response.summary.strip(),
+        "ranked_programs": ranked_programs[:3],
     }
 
-    if len(normalized_payload["follow_up_suggestions"]) < 2:
-        normalized_payload["follow_up_suggestions"].extend(
-            [
-                "Which of these is safest for my budget?",
-                "Which pick has the best internship upside?",
-            ][: 2 - len(normalized_payload["follow_up_suggestions"])]
+
+def ask_discovery_summary(*, user, user_profile: dict | None, filters: dict | None, programs: list[dict] | None, question: str, history: list[dict] | None) -> dict:
+    question_text = (question or "").strip()
+    if not question_text:
+        raise ValueError("Question is required")
+
+    normalized_programs = _normalize_programs(programs)
+    if not normalized_programs:
+        raise ValueError("At least one recommended program is required")
+
+    normalized_filters = _normalize_filters(filters)
+    normalized_history = _normalize_history(history)
+    server_profile = build_student_profile_snapshot(user)
+
+    payload = {
+        "goal": "Answer conversational questions about the current Discovery AI picks and explain why they surfaced.",
+        "system_instructions": [
+            "You are Atlas Discovery Assistant.",
+            "Use only the supplied student profile, active filters, recommended programs, and recent chat history.",
+            "Stay grounded in the given data and say when the data is insufficient.",
+            "Explain tradeoffs clearly instead of repeating raw fields mechanically.",
+            "Avoid inventing rankings, visa facts, job outcomes, or scholarship details that are not present.",
+            "Be conversational, specific, and product-like.",
+        ],
+        "response_contract": {
+            "reply": "Conversational answer that directly addresses the question.",
+            "follow_up_suggestions": "2 to 4 short next questions the user could ask.",
+            "program_reasons": "Optional list of program_id + focused reason explaining why each highlighted pick surfaced.",
+        },
+        "assistant_context": {
+            "student_profile": server_profile,
+            "frontend_user_profile": user_profile or {},
+            "active_filters": normalized_filters,
+            "recommended_programs": normalized_programs,
+            "recent_history": normalized_history,
+            "question": question_text,
+        },
+    }
+
+    response = call_gemini_json_response(
+        payload=payload,
+        response_model=DiscoveryAssistantResponseModel,
+        error_context="Gemini discovery assistant",
+    )
+
+    valid_program_ids = {program["id"] for program in normalized_programs}
+    program_reasons = []
+    for item in response.program_reasons:
+        if item.program_id not in valid_program_ids:
+            continue
+        program_reasons.append(
+            {
+                "program_id": item.program_id,
+                "reason": item.reason.strip(),
+            }
         )
 
-    try:
-        parsed = DiscoveryChatResponseModel.model_validate(normalized_payload)
-    except Exception as error:
-        raise DiscoverySummaryGenerationError(f"Gemini returned discovery chat data in an invalid shape: {error}") from error
+    follow_ups = []
+    seen_follow_ups = set()
+    for suggestion in response.follow_up_suggestions:
+        cleaned = suggestion.strip()
+        if not cleaned:
+            continue
+        normalized = cleaned.lower()
+        if normalized in seen_follow_ups:
+            continue
+        seen_follow_ups.add(normalized)
+        follow_ups.append(cleaned[:120])
 
-    return parsed.model_dump()
+    if not follow_ups:
+        follow_ups = _default_follow_ups(normalized_programs)
+
+    return {
+        "reply": response.reply.strip(),
+        "follow_up_suggestions": follow_ups[:4],
+        "program_reasons": program_reasons[: len(normalized_programs)],
+    }

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { askDiscoveryAssistant } from "../api/discoveryApi";
+import { useEffect, useState } from "react";
+import { getDiscoverySummary, rankDiscoveryPrograms } from "../api/discoveryAssistantApi";
+import ConversationalAssistant from "../components/ConversationalAssistant";
 import PageHero from "../components/PageHero";
 import ProgramCard from "../components/ProgramCard";
 
@@ -8,14 +9,24 @@ const defaultFilters = {
   country: "All",
   subject: "All",
   intake: "All",
-  tuitionMax: 40000,
+  tuitionMax: 200000,
   eligibleOnly: false,
   scholarshipOnly: false,
   internshipOnly: false,
   sortBy: "match",
 };
 
-const starterPrompts = [
+function buildDefaultFilters(currentUser, availableCountries = []) {
+  const targetCountry = currentUser?.profile?.target_country?.trim();
+  const hasTargetCountry = targetCountry && availableCountries.includes(targetCountry);
+
+  return {
+    ...defaultFilters,
+    country: hasTargetCountry ? targetCountry : "All",
+  };
+}
+
+const DISCOVERY_STARTER_PROMPTS = [
   "Why were these picks recommended?",
   "Which one is best for my budget?",
   "Compare these picks for internship potential.",
@@ -35,52 +46,14 @@ function sortPrograms(programs, sortBy) {
   return sorted;
 }
 
-function summarizeUserProfile(currentUser) {
-  if (!currentUser) return {};
-
-  return {
-    full_name: currentUser.full_name || "",
-    role: currentUser.role || "",
-    citizenship: currentUser.profile?.citizenship || "",
-    current_education: currentUser.profile?.current_education || "",
-    target_country: currentUser.profile?.target_country || "",
-    target_degrees: currentUser.profile?.target_degrees || [],
-  };
-}
-
-function summarizeProgram(program) {
-  return {
-    id: program.id,
-    university: program.university,
-    program: program.program,
-    country: program.country,
-    city: program.city,
-    degreeLevel: program.degreeLevel,
-    subject: program.subject,
-    tuition: program.tuition,
-    duration: program.duration,
-    intake: program.intake,
-    deadline: program.deadline,
-    rankingBand: program.rankingBand,
-    scholarship: program.scholarship,
-    internship: program.internship,
-    eligible: program.eligible,
-    minGpa: program.minGpa,
-    englishRequirement: program.englishRequirement,
-    matchScore: program.matchScore,
-    fitReasons: program.fitReasons,
-    cautions: program.cautions,
-  };
-}
-
-function formatProgramReasons(items, programNameById) {
-  if (!Array.isArray(items) || items.length === 0) {
-    return "";
-  }
-
-  return items
-    .map((item) => `• ${programNameById[item.program_id] || item.title}: ${item.reason}`)
-    .join("\n");
+function toHistoryPayload(messages) {
+  return messages
+    .filter((message) => !message.isError)
+    .map((message) => ({
+      role: message.role,
+      text: message.text,
+    }))
+    .slice(-8);
 }
 
 export default function DiscoveryPage({
@@ -91,148 +64,194 @@ export default function DiscoveryPage({
   onToggleShortlist,
   onToggleCompare,
 }) {
-  const [filters, setFilters] = useState(defaultFilters);
-  const [chatState, setChatState] = useState("idle");
-  const [chatError, setChatError] = useState("");
-  const [chatMessages, setChatMessages] = useState([]);
-  const [chatDraft, setChatDraft] = useState("");
-  const [followUpSuggestions, setFollowUpSuggestions] = useState(starterPrompts);
+  const countries = ["All", ...new Set(programs.map((program) => program.country))];
+  const availableCountries = countries.filter((country) => country !== "All");
+  const selectedTargetCountry = currentUser?.profile?.target_country?.trim() || "";
+  const profileCountryAvailable = Boolean(selectedTargetCountry && availableCountries.includes(selectedTargetCountry));
+  const [filters, setFilters] = useState(() => buildDefaultFilters(currentUser, availableCountries));
+  const [assistantMessages, setAssistantMessages] = useState([]);
+  const [assistantQuestion, setAssistantQuestion] = useState("");
+  const [assistantState, setAssistantState] = useState("idle");
+  const [followUpSuggestions, setFollowUpSuggestions] = useState([]);
+  const [rankingState, setRankingState] = useState("idle");
+  const [rankingError, setRankingError] = useState("");
+  const [rankingSummary, setRankingSummary] = useState("");
+  const [recommendedPrograms, setRecommendedPrograms] = useState([]);
 
-  const countries = useMemo(() => ["All", ...new Set(programs.map((program) => program.country))], [programs]);
-  const subjects = useMemo(() => ["All", ...new Set(programs.map((program) => program.subject))], [programs]);
-  const intakes = useMemo(() => ["All", ...new Set(programs.map((program) => program.intake))], [programs]);
-
-  const filteredPrograms = useMemo(
-    () =>
-      sortPrograms(
-        programs.filter((program) => {
-          const query = filters.query.trim().toLowerCase();
-
-          if (
-            query &&
-            !`${program.university} ${program.program} ${program.subject}`.toLowerCase().includes(query)
-          ) {
-            return false;
-          }
-
-          if (filters.country !== "All" && program.country !== filters.country) {
-            return false;
-          }
-
-          if (filters.subject !== "All" && program.subject !== filters.subject) {
-            return false;
-          }
-
-          if (filters.intake !== "All" && program.intake !== filters.intake) {
-            return false;
-          }
-
-          if (program.tuition > filters.tuitionMax) {
-            return false;
-          }
-
-          if (filters.eligibleOnly && !program.eligible) {
-            return false;
-          }
-
-          if (filters.scholarshipOnly && !program.scholarship) {
-            return false;
-          }
-
-          if (filters.internshipOnly && !program.internship) {
-            return false;
-          }
-
-          return true;
-        }),
-        filters.sortBy,
-      ),
-    [filters, programs],
-  );
-
-  const recommendedPrograms = useMemo(() => filteredPrograms.slice(0, 3), [filteredPrograms]);
-  const recommendationSignature = useMemo(
-    () =>
-      JSON.stringify({
-        filters,
-        recommendedProgramIds: recommendedPrograms.map((program) => program.id),
-        userId: currentUser?.id || "anonymous",
-      }),
-    [currentUser?.id, filters, recommendedPrograms],
-  );
-
-  const programNameById = useMemo(
-    () =>
-      Object.fromEntries(
-        recommendedPrograms.map((program) => [program.id, `${program.program} at ${program.university}`]),
-      ),
-    [recommendedPrograms],
-  );
+  const subjects = ["All", ...new Set(programs.map((program) => program.subject))];
+  const intakes = ["All", ...new Set(programs.map((program) => program.intake))];
 
   useEffect(() => {
-    setChatState("idle");
-    setChatError("");
-    setChatMessages([]);
-    setChatDraft("");
-    setFollowUpSuggestions(starterPrompts);
+    setFilters((currentFilters) => {
+      const nextCountry = profileCountryAvailable ? selectedTargetCountry : "All";
+      if (currentFilters.country === nextCountry) {
+        return currentFilters;
+      }
+      return {
+        ...currentFilters,
+        country: nextCountry,
+      };
+    });
+  }, [profileCountryAvailable, selectedTargetCountry]);
+
+  const filteredPrograms = sortPrograms(
+    programs.filter((program) => {
+      const query = filters.query.trim().toLowerCase();
+
+      if (query && !`${program.university} ${program.program} ${program.subject}`.toLowerCase().includes(query)) {
+        return false;
+      }
+      if (filters.country !== "All" && program.country !== filters.country) {
+        return false;
+      }
+      if (filters.subject !== "All" && program.subject !== filters.subject) {
+        return false;
+      }
+      if (filters.intake !== "All" && program.intake !== filters.intake) {
+        return false;
+      }
+      if (program.tuition > filters.tuitionMax) {
+        return false;
+      }
+      if (filters.eligibleOnly && !program.eligible) {
+        return false;
+      }
+      if (filters.scholarshipOnly && !program.scholarship) {
+        return false;
+      }
+      if (filters.internshipOnly && !program.internship) {
+        return false;
+      }
+
+      return true;
+    }),
+    filters.sortBy,
+  );
+
+  const filteredProgramSignature = filteredPrograms.map((program) => program.id).join(":");
+  const recommendationSignature = recommendedPrograms.map((program) => program.id).join(":");
+  const programLookup = Object.fromEntries(recommendedPrograms.map((program) => [program.id, program.program]));
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadAiPicks() {
+      if (filteredPrograms.length === 0) {
+        setRecommendedPrograms([]);
+        setRankingSummary("");
+        setRankingError("");
+        setRankingState("idle");
+        return;
+      }
+
+      setRankingState("loading");
+      setRankingError("");
+
+      try {
+        const candidatePrograms = filteredPrograms.slice(0, 12);
+        const data = await rankDiscoveryPrograms({
+          user_profile: currentUser,
+          filters,
+          programs: candidatePrograms,
+        });
+        if (cancelled) {
+          return;
+        }
+
+        const programMap = new Map(filteredPrograms.map((program) => [program.id, program]));
+        const rankedPrograms = (data.ranked_programs || [])
+          .map((item) => {
+            const program = programMap.get(item.program_id);
+            if (!program) {
+              return null;
+            }
+            return {
+              ...program,
+              matchScore: item.match_score,
+              fitReasons: [item.reason, ...(program.fitReasons || [])].filter(Boolean).slice(0, 3),
+              cautions: item.cautions || [],
+            };
+          })
+          .filter(Boolean);
+
+        setRecommendedPrograms(rankedPrograms.slice(0, 3));
+        setRankingSummary(data.summary || "");
+        setRankingState("ready");
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        setRecommendedPrograms([]);
+        setRankingSummary("");
+        setRankingError(error.message);
+        setRankingState("error");
+      }
+    }
+
+    loadAiPicks();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, filters, filteredProgramSignature]);
+
+  useEffect(() => {
+    setAssistantMessages([]);
+    setAssistantQuestion("");
+    setAssistantState("idle");
+    setFollowUpSuggestions([]);
   }, [recommendationSignature]);
 
-  const updateFilter = (key, value) => {
+  function updateFilter(key, value) {
     setFilters((currentFilters) => ({
       ...currentFilters,
       [key]: value,
     }));
-  };
+  }
 
-  const resetFilters = () => {
-    setFilters(defaultFilters);
-  };
+  function resetFilters() {
+    setFilters(buildDefaultFilters(currentUser, availableCountries));
+  }
 
-  const submitChat = async (rawQuestion) => {
-    const question = rawQuestion.trim();
-    if (!question || recommendedPrograms.length === 0) {
+  async function submitQuestion(questionText) {
+    const trimmedQuestion = questionText.trim();
+    if (!trimmedQuestion || recommendedPrograms.length === 0 || assistantState === "loading") {
       return;
     }
 
-    const userMessage = {
+    const nextUserMessage = {
       id: `discovery-user-${Date.now()}`,
       role: "user",
-      text: question,
+      text: trimmedQuestion,
     };
+    const history = [...assistantMessages, nextUserMessage];
 
-    const nextMessages = [...chatMessages, userMessage];
-    setChatMessages(nextMessages);
-    setChatDraft("");
-    setChatState("loading");
-    setChatError("");
+    setAssistantMessages(history);
+    setAssistantQuestion("");
+    setAssistantState("loading");
 
     try {
-      const response = await askDiscoveryAssistant({
-        user_profile: summarizeUserProfile(currentUser),
+      const data = await getDiscoverySummary({
+        user_profile: currentUser,
         filters,
-        programs: recommendedPrograms.map(summarizeProgram),
-        question,
-        history: nextMessages.map((message) => ({
-          role: message.role,
-          text: message.text,
-        })),
+        programs: recommendedPrograms,
+        question: trimmedQuestion,
+        history: toHistoryPayload(history),
       });
 
-      const reasonAppendix = formatProgramReasons(response.program_reasons, programNameById);
-      const assistantText = reasonAppendix ? `${response.reply}\n\n${reasonAppendix}` : response.reply;
-
-      setChatMessages((currentMessages) => [
+      setAssistantMessages((currentMessages) => [
         ...currentMessages,
         {
           id: `discovery-assistant-${Date.now()}`,
           role: "assistant",
-          text: assistantText,
+          text: data.reply,
+          programReasons: data.program_reasons || [],
         },
       ]);
-      setFollowUpSuggestions(response.follow_up_suggestions || starterPrompts);
-      setChatState("success");
+      setFollowUpSuggestions(data.follow_up_suggestions || []);
+      setAssistantState("ready");
     } catch (error) {
-      setChatMessages((currentMessages) => [
+      setAssistantMessages((currentMessages) => [
         ...currentMessages,
         {
           id: `discovery-error-${Date.now()}`,
@@ -241,22 +260,30 @@ export default function DiscoveryPage({
           isError: true,
         },
       ]);
-      setChatError(error.message);
-      setChatState("error");
+      setFollowUpSuggestions([]);
+      setAssistantState("error");
     }
-  };
+  }
 
-  const handleChatSubmit = async (event) => {
+  function handleAssistantSubmit(event) {
     event.preventDefault();
-    await submitChat(chatDraft);
-  };
+    submitQuestion(assistantQuestion);
+  }
+
+  function handleAssistantKeyDown(event) {
+    if (event.key !== "Enter" || event.shiftKey) {
+      return;
+    }
+    event.preventDefault();
+    submitQuestion(assistantQuestion);
+  }
 
   return (
     <>
       <PageHero
         eyebrow="Discovery"
         title="Program search, filtering, and AI-based shortlisting"
-        summary="Start with hard constraints, refine with preferences, then shortlist and compare the strongest options. The AI picks section now supports chat-style follow-up questions about why these programs surfaced."
+        summary="Start with hard constraints, refine with preferences, then shortlist and compare the strongest options. This first version uses local mock data and client-side filtering."
         actions={[
           { label: "Open shortlist", href: "/shortlist", variant: "button" },
           { label: "Compare selected", href: "/compare", variant: "button button-secondary" },
@@ -333,7 +360,7 @@ export default function DiscoveryPage({
                 className="range-input"
                 type="range"
                 min="5000"
-                max="40000"
+                max="200000"
                 step="1000"
                 value={filters.tuitionMax}
                 onChange={(event) => updateFilter("tuitionMax", Number(event.target.value))}
@@ -391,6 +418,12 @@ export default function DiscoveryPage({
             <div>
               <p className="list-label">Program results</p>
               <h2>{filteredPrograms.length} matching programs</h2>
+              {selectedTargetCountry ? (
+                <p className="support-text">
+                  Profile target country: {selectedTargetCountry}
+                  {!profileCountryAvailable ? " (no current matches, showing all countries)" : ""}
+                </p>
+              ) : null}
             </div>
 
             <label className="field-inline">
@@ -410,106 +443,60 @@ export default function DiscoveryPage({
               <div>
                 <p className="list-label">AI picks</p>
                 <h2>Recommended for your current filters</h2>
+                {rankingSummary ? <p className="support-text">{rankingSummary}</p> : null}
               </div>
-              <span className="support-text">Top {recommendedPrograms.length} ranked results</span>
+              <span className="support-text">
+                {rankingState === "loading" ? "Refreshing Gemini picks..." : `Top ${recommendedPrograms.length} ranked results`}
+              </span>
             </div>
 
-            <div className="program-rail">
-              {recommendedPrograms.map((program) => (
-                <ProgramCard
-                  key={program.id}
-                  className="program-card-rail"
-                  program={program}
-                  isShortlisted={shortlistedIds.includes(program.id)}
-                  isCompared={comparedIds.includes(program.id)}
-                  onToggleShortlist={onToggleShortlist}
-                  onToggleCompare={onToggleCompare}
-                />
-              ))}
-            </div>
+            {rankingState === "loading" ? <section className="planner-banner">Generating Gemini-ranked picks...</section> : null}
+            {rankingState === "error" ? <section className="planner-banner planner-banner-error">{rankingError}</section> : null}
 
-            <section className="ai-summary-panel">
-              <div className="section-heading-inline">
-                <div>
-                  <p className="list-label">AI chat</p>
-                  <h3>Ask why these picks showed up</h3>
-                </div>
+            {recommendedPrograms.length > 0 ? (
+              <div className="program-rail">
+                {recommendedPrograms.map((program) => (
+                  <ProgramCard
+                    key={program.id}
+                    className="program-card-rail"
+                    program={program}
+                    isShortlisted={shortlistedIds.includes(program.id)}
+                    isCompared={comparedIds.includes(program.id)}
+                    onToggleShortlist={onToggleShortlist}
+                    onToggleCompare={onToggleCompare}
+                  />
+                ))}
               </div>
+            ) : rankingState === "idle" ? (
+              <section className="empty-state empty-state-compact">
+                <h2>No programs match these filters</h2>
+                <p>Widen the filters to give Gemini candidates to rank.</p>
+              </section>
+            ) : null}
 
-              {recommendedPrograms.length === 0 ? (
-                <p className="support-text">Adjust the filters to surface recommendations first.</p>
-              ) : (
-                <>
-                  <div className="discovery-chat-suggestions">
-                    {followUpSuggestions.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        className="discovery-suggestion-chip"
-                        onClick={() => submitChat(prompt)}
-                        disabled={chatState === "loading"}
-                      >
-                        {prompt}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="planner-assistant">
-                    <div className="planner-assistant-thread discovery-chat-thread">
-                      {chatMessages.length === 0 ? (
-                        <article className="assistant-message assistant-message-assistant">
-                          <div className="assistant-message-meta">
-                            <strong>Atlas Discovery AI</strong>
-                          </div>
-                          <p>
-                            Ask about tradeoffs, budget fit, internships, deadlines, or why one recommendation ranked above another.
-                          </p>
-                        </article>
-                      ) : (
-                        chatMessages.map((message) => (
-                          <article
-                            key={message.id}
-                            className={
-                              message.role === "user"
-                                ? "assistant-message assistant-message-user"
-                                : message.isError
-                                  ? "assistant-message assistant-message-error"
-                                  : "assistant-message assistant-message-assistant"
-                            }
-                          >
-                            <div className="assistant-message-meta">
-                              <strong>{message.role === "user" ? "You" : "Atlas Discovery AI"}</strong>
-                            </div>
-                            <p>{message.text}</p>
-                          </article>
-                        ))
-                      )}
-                    </div>
-
-                    <form className="planner-assistant-form" onSubmit={handleChatSubmit}>
-                      <label className="field-block">
-                        <span>Ask about the current AI picks</span>
-                        <textarea
-                          className="discovery-chat-input"
-                          value={chatDraft}
-                          onChange={(event) => setChatDraft(event.target.value)}
-                          placeholder="Why is this better than the other two? Which one has the strongest scholarship and internship balance?"
-                          disabled={chatState === "loading"}
-                        />
-                      </label>
-                      {chatError ? <p className="summary-error">{chatError}</p> : null}
-                      <button
-                        type="submit"
-                        className="button button-secondary"
-                        disabled={chatState === "loading" || !chatDraft.trim()}
-                      >
-                        {chatState === "loading" ? "Thinking..." : "Send"}
-                      </button>
-                    </form>
-                  </div>
-                </>
-              )}
-            </section>
+            <ConversationalAssistant
+              title="AI picks assistant"
+              subtitle="Ask why these programs surfaced, what tradeoffs matter, and which choice best matches your current constraints."
+              emptyTitle={recommendedPrograms.length === 0 ? "No AI picks yet" : "Ask about the current picks"}
+              emptyText={
+                recommendedPrograms.length === 0
+                  ? "Adjust the filters until at least one program appears in AI picks, then ask the assistant to explain the shortlist."
+                  : "The assistant answers against your current profile, active filters, and the specific picks shown above."
+              }
+              messages={assistantMessages}
+              question={assistantQuestion}
+              onQuestionChange={setAssistantQuestion}
+              onSubmit={handleAssistantSubmit}
+              onKeyDown={handleAssistantKeyDown}
+              onPromptClick={submitQuestion}
+              loading={assistantState === "loading"}
+              disabled={recommendedPrograms.length === 0 || rankingState === "loading"}
+              starterPrompts={DISCOVERY_STARTER_PROMPTS}
+              followUpSuggestions={followUpSuggestions}
+              composerPlaceholder="Ask why these picks surfaced, which one best fits your budget, or what tradeoff matters most."
+              helperText="The assistant uses your session profile, the active discovery filters, the current AI picks, and recent chat context."
+              programLookup={programLookup}
+            />
           </section>
 
           <section className="program-list">

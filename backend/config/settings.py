@@ -3,12 +3,72 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = BASE_DIR.parent
 load_dotenv(REPO_ROOT / ".env")
+
+
+def _path_from_env(value: str | None, *, default: Path, root: Path) -> Path:
+    raw_value = (value or "").strip()
+    if not raw_value:
+        return default.resolve()
+    path = Path(raw_value).expanduser()
+    if not path.is_absolute():
+        path = (root / path).resolve()
+    return path
+
+
+def _sqlite_name_from_url(database_url: str) -> Path:
+    prefix = "sqlite:///"
+    raw_path = database_url[len(prefix):] if database_url.startswith(prefix) else str(BASE_DIR / "db.sqlite3")
+    if raw_path.startswith("./"):
+        return (REPO_ROOT / raw_path[2:]).resolve()
+    return Path(raw_path).expanduser().resolve()
+
+
+def _database_config_from_env() -> dict:
+    database_url = (os.getenv("DJANGO_DATABASE_URL") or "").strip()
+    if not database_url:
+        return {
+            "default": {
+                "ENGINE": "django.db.backends.sqlite3",
+                "NAME": BASE_DIR / "db.sqlite3",
+            }
+        }
+
+    normalized = database_url
+    if normalized.startswith("postgres://"):
+        normalized = normalized.replace("postgres://", "postgresql://", 1)
+
+    if normalized.startswith("postgresql+asyncpg://"):
+        normalized = normalized.replace("postgresql+asyncpg://", "postgresql://", 1)
+
+    if normalized.startswith("postgresql://"):
+        parsed = urlparse(normalized)
+        return {
+            "default": {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": parsed.path.lstrip("/") or "postgres",
+                "USER": unquote(parsed.username or ""),
+                "PASSWORD": unquote(parsed.password or ""),
+                "HOST": parsed.hostname or "",
+                "PORT": parsed.port or "",
+            }
+        }
+
+    if normalized.startswith("sqlite:///"):
+        return {
+            "default": {
+                "ENGINE": "django.db.backends.sqlite3",
+                "NAME": _sqlite_name_from_url(normalized),
+            }
+        }
+
+    raise ValueError(f"Unsupported DATABASE_URL for Django backend: {database_url}")
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "atlas-django-dev-secret-key")
 DEBUG = os.getenv("DEBUG", "true").lower() == "true"
@@ -19,7 +79,7 @@ APP_NAME = "Atlas Abroad"
 APP_TAGLINE = "Intelligent Study-Abroad Planning & Tracking Platform"
 DEMO_USER_ID = int(os.getenv("DEMO_USER_ID", "1"))
 FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", "http://127.0.0.1:5173")
-UPLOAD_ROOT = Path(os.getenv("UPLOAD_DIR", str(REPO_ROOT / "uploads"))).resolve()
+UPLOAD_ROOT = _path_from_env(os.getenv("UPLOAD_DIR"), default=REPO_ROOT / "uploads", root=REPO_ROOT)
 UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
 
 INSTALLED_APPS = [
@@ -64,12 +124,7 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
-    }
-}
+DATABASES = _database_config_from_env()
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

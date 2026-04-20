@@ -1,6 +1,8 @@
+import os
+from unittest.mock import patch
+
 from django.test import TestCase
 from django.contrib.auth import get_user_model
-from unittest.mock import patch
 
 from .models import Application, Program, Shortlist, Task
 from .services import ensure_demo_data
@@ -179,100 +181,143 @@ class TrackingPageTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertFalse(Shortlist.objects.filter(program=inactive_program).exists())
 
-    @patch("apps.tracking.views.generate_discovery_chat_reply")
-    def test_discovery_summary_endpoint_returns_ai_payload(self, mock_generate_discovery_chat_reply):
-        mock_generate_discovery_chat_reply.return_value = {
-            "reply": "These programs fit the current search direction because they stay close to the active filters while preserving stronger overall match quality.",
-            "follow_up_suggestions": [
-                "Which one is best for my budget?",
-                "Which one has the strongest internship path?",
-            ],
-            "program_reasons": [
-                {
-                    "program_id": "ubc-mscs",
-                    "title": "MSc Computer Science at UBC",
-                    "reason": "This option balances fit, scholarship support, and internship visibility.",
-                }
+    def test_discovery_summary_requires_student_role(self):
+        response = self.client.post(
+            "/api/discovery/summary",
+            data='{"question":"Why these picks?","programs":[{"id":1,"program":"MSc CS","university":"Atlas","country":"Canada"}]}',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 401)
+
+        self._signup_recruiter()
+        forbidden = self.client.post(
+            "/api/discovery/summary",
+            data='{"question":"Why these picks?","programs":[{"id":1,"program":"MSc CS","university":"Atlas","country":"Canada"}]}',
+            content_type="application/json",
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+    def test_discovery_summary_requires_question(self):
+        self._signup_student()
+        response = self.client.post(
+            "/api/discovery/summary",
+            data='{"question":"","programs":[{"id":1,"program":"MSc CS","university":"Atlas","country":"Canada"}]}',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], "Question is required")
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_discovery_summary_reports_missing_api_key(self):
+        self._signup_student()
+        response = self.client.post(
+            "/api/discovery/summary",
+            data='{"question":"Why these picks?","programs":[{"id":1,"program":"MSc CS","university":"Atlas","country":"Canada"}]}',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("GEMINI_API_KEY", response.json()["detail"])
+
+    def test_discovery_rank_requires_programs(self):
+        self._signup_student()
+        response = self.client.post(
+            "/api/discovery/rank",
+            data='{"programs":[],"filters":{"tuitionMax":200000}}',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], "At least one candidate program is required")
+
+    @patch("apps.tracking.views.rank_discovery_programs")
+    def test_discovery_rank_returns_ranked_programs(self, mock_rank_discovery_programs):
+        self._signup_student()
+        mock_rank_discovery_programs.return_value = {
+            "summary": "These picks stay aligned with your country and budget preferences.",
+            "ranked_programs": [
+                {"program_id": 2, "match_score": 91, "reason": "Best fit overall.", "cautions": []},
+                {"program_id": 1, "match_score": 84, "reason": "Strong backup option.", "cautions": ["Deadline is sooner."]},
             ],
         }
 
         response = self.client.post(
-            "/api/discovery/summary",
-            data={
-                "user_profile": {"target_country": "Canada"},
-                "filters": {"country": "Canada", "sortBy": "match"},
-                "programs": [
-                    {
-                        "id": "ubc-mscs",
-                        "program": "MSc Computer Science",
-                        "university": "University of British Columbia",
-                        "country": "Canada",
-                    }
-                ],
-            },
+            "/api/discovery/rank",
+            data="""
+            {
+              "filters":{"tuitionMax":200000,"country":"All"},
+              "programs":[
+                {"id":1,"program":"MSc CS","university":"Atlas","country":"Canada","tuition":32000,"livingCost":18000},
+                {"id":2,"program":"MSc AI","university":"Atlas","country":"UK","tuition":35000,"livingCost":20000}
+              ]
+            }
+            """,
             content_type="application/json",
         )
-
         self.assertEqual(response.status_code, 200)
-        self.assertIn("fit the current search direction", response.json()["reply"])
-        mock_generate_discovery_chat_reply.assert_called_once()
+        payload = response.json()
+        self.assertEqual(payload["ranked_programs"][0]["program_id"], 2)
+        self.assertEqual(payload["ranked_programs"][0]["match_score"], 91)
+        mock_rank_discovery_programs.assert_called_once()
 
-    def test_discovery_summary_endpoint_requires_programs(self):
+    @patch("apps.tracking.views.ask_discovery_summary")
+    def test_discovery_summary_returns_structured_payload(self, mock_ask_discovery_summary):
+        self._signup_student()
+        mock_ask_discovery_summary.return_value = {
+            "reply": "These picks surface because they stay inside your budget ceiling and keep internship options open.",
+            "follow_up_suggestions": ["Which one is strongest for internships?"],
+            "program_reasons": [{"program_id": 1, "reason": "Lower tuition with strong fit to your target degree."}],
+        }
+
         response = self.client.post(
             "/api/discovery/summary",
-            data={"user_profile": {}, "filters": {}, "programs": []},
+            data="""
+            {
+              "question":"Why were these recommended?",
+              "filters":{"tuitionMax":40000,"internshipOnly":true},
+              "programs":[{"id":1,"program":"MSc CS","university":"Atlas","country":"Canada","tuition":32000,"livingCost":18000}]
+            }
+            """,
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["program_reasons"][0]["program_id"], 1)
+        self.assertIn("internship", payload["follow_up_suggestions"][0].lower())
+        mock_ask_discovery_summary.assert_called_once()
+
+    def test_compare_assistant_requires_question(self):
+        self._signup_student()
+        response = self.client.post(
+            "/api/compare/assistant",
+            data='{"question":"","programs":[{"id":1,"program":"MSc CS","university":"Atlas","country":"Canada"}]}',
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["detail"], "At least one recommended program is required")
+        self.assertEqual(response.json()["detail"], "Question is required")
 
-    @patch("apps.tracking.views.generate_compare_chat_reply")
-    def test_compare_assistant_endpoint_returns_ai_payload(self, mock_generate_compare_chat_reply):
-        mock_generate_compare_chat_reply.return_value = {
-            "reply": "These compared programs differ mainly on cost, internship upside, and deadline pressure.",
-            "follow_up_suggestions": [
-                "Which one gives me the best ROI?",
-                "Which one looks safest for deadlines?",
-            ],
-            "program_callouts": [
-                {
-                    "program_id": "ubc-mscs",
-                    "title": "MSc Computer Science at UBC",
-                    "takeaway": "Strong all-around option with visible internship support but not the cheapest one.",
-                }
-            ],
+    @patch("apps.tracking.views.ask_compare_assistant")
+    def test_compare_assistant_returns_structured_payload(self, mock_ask_compare_assistant):
+        self._signup_student()
+        mock_ask_compare_assistant.return_value = {
+            "reply": "Program A looks safer on budget, while Program B has the stronger internship upside.",
+            "follow_up_suggestions": ["Which deadline is easier to absorb?"],
+            "program_callouts": [{"program_id": 2, "label": "Internship upside", "callout": "This option explicitly includes internships."}],
         }
 
         response = self.client.post(
             "/api/compare/assistant",
-            data={
-                "user_profile": {"target_country": "Canada"},
-                "programs": [
-                    {
-                        "id": "ubc-mscs",
-                        "program": "MSc Computer Science",
-                        "university": "University of British Columbia",
-                    },
-                    {
-                        "id": "utwente-cs",
-                        "program": "MSc Computer Science",
-                        "university": "University of Twente",
-                    },
-                ],
-                "question": "Which one is the strongest overall option?",
-            },
+            data="""
+            {
+              "question":"Compare these for internship upside",
+              "programs":[
+                {"id":1,"program":"MSc CS","university":"Atlas","country":"Canada","tuition":32000,"livingCost":18000,"internship":false},
+                {"id":2,"program":"MSc AI","university":"Atlas","country":"UK","tuition":35000,"livingCost":20000,"internship":true}
+              ]
+            }
+            """,
             content_type="application/json",
         )
-
         self.assertEqual(response.status_code, 200)
-        self.assertIn("deadline", response.json()["reply"])
-        mock_generate_compare_chat_reply.assert_called_once()
-
-    def test_compare_assistant_endpoint_requires_two_programs(self):
-        response = self.client.post(
-            "/api/compare/assistant",
-            data={"user_profile": {}, "programs": [{"id": "only-one"}], "question": "Compare these"},
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["detail"], "At least two compared programs are required")
+        payload = response.json()
+        self.assertEqual(payload["program_callouts"][0]["label"], "Internship upside")
+        self.assertIn("deadline", payload["follow_up_suggestions"][0].lower())
+        mock_ask_compare_assistant.assert_called_once()

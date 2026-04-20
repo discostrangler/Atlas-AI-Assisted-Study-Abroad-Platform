@@ -1840,6 +1840,14 @@ a.button {
   gap: 1rem;
 }
 
+.assistant-surface {
+  margin-top: 1.25rem;
+}
+
+.assistant-subheader {
+  align-items: flex-start;
+}
+
 .planner-assistant-thread {
   display: grid;
   gap: 0.85rem;
@@ -1871,6 +1879,10 @@ a.button {
   border-left: 4px solid rgba(220, 38, 38, 0.45);
 }
 
+.assistant-message-pending {
+  opacity: 0.92;
+}
+
 :root[data-theme="dark"] .assistant-message-error {
   background: rgba(127, 29, 29, 0.18);
 }
@@ -1892,6 +1904,74 @@ a.button {
 .planner-assistant-form {
   display: grid;
   gap: 0.85rem;
+}
+
+.assistant-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.assistant-chip {
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 0.6rem 0.95rem;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.assistant-chip:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+}
+
+.assistant-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.assistant-chip-followup {
+  background: color-mix(in srgb, var(--bg-primary) 72%, var(--brand-solid) 28%);
+}
+
+.assistant-insight-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.assistant-insight-card {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: 18px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+}
+
+.assistant-insight-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.assistant-insight-card p {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.compare-assistant-layout {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.compare-assistant-shell {
+  padding: 1.2rem;
 }
 
 .planner-empty-compact {
@@ -2015,12 +2095,17 @@ a.button {
   .deadline-item,
   .timeline-item,
   .plan-item-footer,
-  .plan-item-meta-row {
+  .plan-item-meta-row,
+  .assistant-insight-meta {
     flex-direction: column;
   }
 
   .plan-edit-grid {
     grid-template-columns: 1fr;
+  }
+
+  .assistant-chip-row {
+    flex-direction: column;
   }
 }
 
