@@ -1,5 +1,6 @@
 from django.test import TestCase
 from django.contrib.auth import get_user_model
+from unittest.mock import patch
 
 from .models import Application, Program, Shortlist, Task
 from .services import ensure_demo_data
@@ -177,3 +178,101 @@ class TrackingPageTests(TestCase):
         )
         self.assertEqual(response.status_code, 404)
         self.assertFalse(Shortlist.objects.filter(program=inactive_program).exists())
+
+    @patch("apps.tracking.views.generate_discovery_chat_reply")
+    def test_discovery_summary_endpoint_returns_ai_payload(self, mock_generate_discovery_chat_reply):
+        mock_generate_discovery_chat_reply.return_value = {
+            "reply": "These programs fit the current search direction because they stay close to the active filters while preserving stronger overall match quality.",
+            "follow_up_suggestions": [
+                "Which one is best for my budget?",
+                "Which one has the strongest internship path?",
+            ],
+            "program_reasons": [
+                {
+                    "program_id": "ubc-mscs",
+                    "title": "MSc Computer Science at UBC",
+                    "reason": "This option balances fit, scholarship support, and internship visibility.",
+                }
+            ],
+        }
+
+        response = self.client.post(
+            "/api/discovery/summary",
+            data={
+                "user_profile": {"target_country": "Canada"},
+                "filters": {"country": "Canada", "sortBy": "match"},
+                "programs": [
+                    {
+                        "id": "ubc-mscs",
+                        "program": "MSc Computer Science",
+                        "university": "University of British Columbia",
+                        "country": "Canada",
+                    }
+                ],
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("fit the current search direction", response.json()["reply"])
+        mock_generate_discovery_chat_reply.assert_called_once()
+
+    def test_discovery_summary_endpoint_requires_programs(self):
+        response = self.client.post(
+            "/api/discovery/summary",
+            data={"user_profile": {}, "filters": {}, "programs": []},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], "At least one recommended program is required")
+
+    @patch("apps.tracking.views.generate_compare_chat_reply")
+    def test_compare_assistant_endpoint_returns_ai_payload(self, mock_generate_compare_chat_reply):
+        mock_generate_compare_chat_reply.return_value = {
+            "reply": "These compared programs differ mainly on cost, internship upside, and deadline pressure.",
+            "follow_up_suggestions": [
+                "Which one gives me the best ROI?",
+                "Which one looks safest for deadlines?",
+            ],
+            "program_callouts": [
+                {
+                    "program_id": "ubc-mscs",
+                    "title": "MSc Computer Science at UBC",
+                    "takeaway": "Strong all-around option with visible internship support but not the cheapest one.",
+                }
+            ],
+        }
+
+        response = self.client.post(
+            "/api/compare/assistant",
+            data={
+                "user_profile": {"target_country": "Canada"},
+                "programs": [
+                    {
+                        "id": "ubc-mscs",
+                        "program": "MSc Computer Science",
+                        "university": "University of British Columbia",
+                    },
+                    {
+                        "id": "utwente-cs",
+                        "program": "MSc Computer Science",
+                        "university": "University of Twente",
+                    },
+                ],
+                "question": "Which one is the strongest overall option?",
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("deadline", response.json()["reply"])
+        mock_generate_compare_chat_reply.assert_called_once()
+
+    def test_compare_assistant_endpoint_requires_two_programs(self):
+        response = self.client.post(
+            "/api/compare/assistant",
+            data={"user_profile": {}, "programs": [{"id": "only-one"}], "question": "Compare these"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], "At least two compared programs are required")
