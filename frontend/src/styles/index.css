@@ -1039,6 +1039,94 @@ a.button {
   overflow: hidden;
 }
 
+.ai-summary-panel {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 0.9rem;
+}
+
+.ai-summary-panel h3 {
+  margin: 0.15rem 0 0;
+}
+
+.ai-summary-content {
+  display: grid;
+  gap: 1rem;
+}
+
+.ai-summary-headline {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ai-summary-body {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.7;
+}
+
+.ai-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.ai-summary-card {
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 1rem 1.05rem;
+}
+
+.ai-summary-card .reason-list {
+  margin-bottom: 0;
+}
+
+.summary-error {
+  margin: 0;
+  color: #ef4444;
+}
+
+.discovery-chat-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.discovery-suggestion-chip {
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 0.65rem 0.9rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.discovery-suggestion-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.discovery-chat-thread {
+  max-height: 420px;
+}
+
+.discovery-chat-input {
+  min-height: 110px;
+  padding: 0.85rem 1rem;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  resize: vertical;
+  font: inherit;
+}
+
 .program-list,
 .shortlist-summary-grid {
   display: grid;
@@ -1984,6 +2072,10 @@ a.button {
 
   .program-meta-grid,
   .shortlist-summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ai-summary-grid {
     grid-template-columns: 1fr;
   }
 
