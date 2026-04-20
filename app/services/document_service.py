@@ -2,18 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.application import Application, ApplicationDocument
 from app.models.document import Document, DocumentVersion
-
-
-UPLOAD_DIR = Path("uploads").resolve()
-
 
 async def list_documents(session: AsyncSession, user_id: int) -> list[Document]:
     """List all documents for a user with latest version info."""
@@ -58,6 +52,9 @@ async def create_document(
     file_name: str | None = None,
     file_size: int | None = None,
     label: str | None = None,
+    storage_provider: str = "local",
+    storage_bucket: str | None = None,
+    mime_type: str | None = None,
 ) -> Document:
     """Create a new document with initial version."""
     doc = Document(user_id=user_id, doc_type=doc_type, label=label or doc_type.upper())
@@ -67,9 +64,12 @@ async def create_document(
     v = DocumentVersion(
         document_id=doc.id,
         version_number=1,
+        storage_provider=storage_provider,
+        storage_bucket=storage_bucket,
         file_path=file_path,
         file_name=file_name,
         file_size=file_size,
+        mime_type=mime_type,
     )
     session.add(v)
     await session.refresh(doc)
@@ -84,6 +84,9 @@ async def add_document_version(
     file_name: str | None = None,
     file_size: int | None = None,
     notes: str | None = None,
+    storage_provider: str = "local",
+    storage_bucket: str | None = None,
+    mime_type: str | None = None,
 ) -> DocumentVersion | None:
     """Add a new version to an existing document."""
     result = await session.execute(
@@ -99,9 +102,12 @@ async def add_document_version(
     v = DocumentVersion(
         document_id=doc.id,
         version_number=next_ver,
+        storage_provider=storage_provider,
+        storage_bucket=storage_bucket,
         file_path=file_path,
         file_name=file_name,
         file_size=file_size,
+        mime_type=mime_type,
         notes=notes,
     )
     session.add(v)

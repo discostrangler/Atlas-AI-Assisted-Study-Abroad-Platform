@@ -273,6 +273,13 @@ export default function PlanningPage() {
 
   function applyLoadedPlan(data) {
     const hydratedItems = hydratePlanItems(data.plan_items);
+    const persistedAssistantMessages = (data.assistant_messages || []).map((message) => ({
+      id: `assistant-persisted-${message.id}`,
+      role: message.role,
+      text: message.text,
+      appliedChanges: message.appliedChanges || 0,
+      isError: false,
+    }));
     if (data.pace?.key && data.pace.key !== selectedPace) {
       setSelectedPace(data.pace.key);
     }
@@ -289,6 +296,7 @@ export default function PlanningPage() {
         text: buildAssistantIntro(data),
         appliedChanges: 0,
       },
+      ...persistedAssistantMessages,
     ]);
     setAssistantQuestion("");
     setAssistantState("idle");

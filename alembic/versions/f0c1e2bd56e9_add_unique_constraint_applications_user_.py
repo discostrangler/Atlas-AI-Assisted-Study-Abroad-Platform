@@ -20,25 +20,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    """Add unique constraint: one application per user per program (SQLite: use unique index)."""
-    conn = op.get_bind()
-    # Remove duplicates: keep the one with the lowest id per (user_id, program_id)
-    conn.execute(
-        sa.text(
-            """
-            DELETE FROM applications WHERE id NOT IN (
-                SELECT keep.id FROM (SELECT MIN(id) AS id FROM applications GROUP BY user_id, program_id) AS keep
-            )
-        """
-        )
-    )
-    op.create_index(
-        "uq_application_user_program",
-        "applications",
-        ["user_id", "program_id"],
-        unique=True,
-    )
+    """Legacy revision retained for history. Initial schema now creates the constraint."""
+    pass
 
 
 def downgrade() -> None:
-    op.drop_index("uq_application_user_program", table_name="applications")
+    pass

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +20,7 @@ from app.main import (
     build_nav,
     templates,
 )
+from app.storage import get_storage_backend
 from app.services.application_service import (
     add_to_shortlist,
     create_application,
@@ -47,8 +46,6 @@ from app.services.document_service import (
 )
 
 router = APIRouter()
-
-UPLOAD_DIR = settings.upload_dir
 
 
 # ---- Page routes (server-rendered) ----
@@ -307,19 +304,25 @@ async def api_upload_document_to_application(
     if not app:
         raise NotFoundError("Application", app_id)
     safe_type = doc_type.lower().strip() or "other"
-    safe_name = file.filename or "upload"
-    path = UPLOAD_DIR / f"{user_id}_{safe_type}_{safe_name}"
-    path.parent.mkdir(parents=True, exist_ok=True)
     content = await file.read()
-    path.write_bytes(content)
+    stored = await get_storage_backend().upload(
+        user_id=user_id,
+        category=safe_type,
+        file_name=file.filename,
+        content=content,
+        mime_type=file.content_type,
+    )
     doc = await create_document(
         session,
         user_id,
         safe_type,
-        str(path),
-        file.filename,
-        len(content),
+        stored.file_path,
+        stored.file_name,
+        stored.file_size,
         None,
+        stored.storage_provider,
+        stored.storage_bucket,
+        stored.mime_type,
     )
     m = await map_document_to_application(
         session, app_id, doc.id, user_id, requirement_type or None
@@ -458,19 +461,25 @@ async def api_create_document(
 ):
     """Create document with initial version (file upload)."""
     safe_type = doc_type.lower().strip() or "other"
-    safe_name = file.filename or "upload"
-    path = UPLOAD_DIR / f"{user_id}_{safe_type}_{safe_name}"
-    path.parent.mkdir(parents=True, exist_ok=True)
     content = await file.read()
-    path.write_bytes(content)
+    stored = await get_storage_backend().upload(
+        user_id=user_id,
+        category=safe_type,
+        file_name=file.filename,
+        content=content,
+        mime_type=file.content_type,
+    )
     doc = await create_document(
         session,
         user_id,
         safe_type,
-        str(path),
-        file.filename,
-        len(content),
+        stored.file_path,
+        stored.file_name,
+        stored.file_size,
         label,
+        stored.storage_provider,
+        stored.storage_bucket,
+        stored.mime_type,
     )
     return {"id": doc.id, "doc_type": doc.doc_type}
 
@@ -487,13 +496,25 @@ async def api_add_version(
     doc = await get_document_with_versions(session, doc_id, user_id)
     if not doc:
         raise NotFoundError("Document", doc_id)
-    safe_name = file.filename or f"v{len(doc.versions)+1}"
-    path = UPLOAD_DIR / f"{user_id}_{doc.doc_type}_v{len(doc.versions)+1}_{safe_name}"
-    path.parent.mkdir(parents=True, exist_ok=True)
     content = await file.read()
-    path.write_bytes(content)
+    stored = await get_storage_backend().upload(
+        user_id=user_id,
+        category=doc.doc_type,
+        file_name=file.filename or f"v{len(doc.versions)+1}",
+        content=content,
+        mime_type=file.content_type,
+    )
     v = await add_document_version(
-        session, doc_id, user_id, str(path), file.filename, len(content), notes
+        session,
+        doc_id,
+        user_id,
+        stored.file_path,
+        stored.file_name,
+        stored.file_size,
+        notes,
+        stored.storage_provider,
+        stored.storage_bucket,
+        stored.mime_type,
     )
     return {"id": v.id, "version_number": v.version_number}
 
