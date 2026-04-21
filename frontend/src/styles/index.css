@@ -6080,6 +6080,44 @@ a.button {
 .rad-rubric-s {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.rad-input {
+  padding: 0.35rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+
+.rad-input--mini {
+  width: 4.5rem;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.8rem;
+}
+
+.rad-reviewer-current {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 0.6rem;
+}
+
+.rad-reviewer-name {
+  margin: 0 0 0.2rem 0;
+  font-size: 0.9rem;
+}
+
+.rad-reviewer-assign {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.6rem;
+  margin-bottom: 0.4rem;
 }
 
 .rad-readers {

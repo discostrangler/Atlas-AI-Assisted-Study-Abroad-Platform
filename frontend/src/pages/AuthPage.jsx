@@ -9,6 +9,8 @@ import {
 import {
   createRecruiterFormState,
   createStudentFormState,
+  PASSWORD_MIN_LENGTH,
+  PasswordFields,
   RecruiterForm,
   StudentForm,
 } from "../components/ProfileForms";
@@ -17,7 +19,14 @@ function createAdminFormState() {
   return {
     email: "",
     full_name: "",
+    password: "",
+    password_confirm: "",
   };
+}
+
+function stripConfirm(form) {
+  const { password_confirm: _ignored, ...rest } = form;
+  return rest;
 }
 
 export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
@@ -33,6 +42,7 @@ export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
   const [loginMode, setLoginMode] = useState("email");
   const [loginEmail, setLoginEmail] = useState("");
   const [loginUserId, setLoginUserId] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
 
   const onboardingForm =
     role === "student" ? studentForm : role === "recruiter" ? recruiterForm : adminForm;
@@ -71,16 +81,36 @@ export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
   async function handleSignUp(event) {
     event.preventDefault();
     setError("");
+
+    const activeForm = onboardingForm;
+    if ((activeForm.password || "").length < PASSWORD_MIN_LENGTH) {
+      setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters.`);
+      return;
+    }
+    if (activeForm.password !== activeForm.password_confirm) {
+      setError("Passwords do not match.");
+      return;
+    }
+
     setStatus("Creating account...");
 
     try {
       let profile;
       if (role === "student") {
-        profile = await createStudentOnboarding({ ...studentForm, role: "student" });
+        profile = await createStudentOnboarding({
+          ...stripConfirm(studentForm),
+          role: "student",
+        });
       } else if (role === "recruiter") {
-        profile = await createRecruiterOnboarding({ ...recruiterForm, role: "recruiter" });
+        profile = await createRecruiterOnboarding({
+          ...stripConfirm(recruiterForm),
+          role: "recruiter",
+        });
       } else {
-        profile = await createAdminOnboarding({ ...adminForm, role: "admin" });
+        profile = await createAdminOnboarding({
+          ...stripConfirm(adminForm),
+          role: "admin",
+        });
       }
 
       onAuthenticated(profile);
@@ -93,12 +123,22 @@ export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
   async function handleLogin(event) {
     event.preventDefault();
     setError("");
+
+    if (!loginPassword) {
+      setError("Password is required.");
+      return;
+    }
+
     setStatus("Signing in...");
 
     try {
-      const payload = loginMode === "email" ? { email: loginEmail } : { user_id: Number(loginUserId) };
-      await login(payload);
+      const identifier =
+        loginMode === "email" ? { email: loginEmail } : { user_id: Number(loginUserId) };
+      const result = await login({ ...identifier, password: loginPassword });
       const current = await getCurrentProfile();
+      if (result?.password_set) {
+        setStatus("Password saved to your account. Signing you in…");
+      }
       onAuthenticated(current);
     } catch (err) {
       setError(err.message);
@@ -199,6 +239,12 @@ export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
                     Full name
                     <input name="full_name" value={onboardingForm.full_name} onChange={handleOnboardingChange} required />
                   </label>
+
+                  <PasswordFields
+                    form={onboardingForm}
+                    onChange={handleOnboardingChange}
+                    suffix="-signup"
+                  />
                 </div>
 
                 {role === "student" ? (
@@ -268,7 +314,23 @@ export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
                       />
                     </label>
                   )}
+
+                  <label>
+                    Password
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      value={loginPassword}
+                      onChange={(event) => setLoginPassword(event.target.value)}
+                      required
+                    />
+                  </label>
                 </div>
+
+                <p className="page-summary auth-hint">
+                  Existing accounts created before passwords were required will have their first
+                  sign-in password saved automatically.
+                </p>
 
                 <button type="submit" className="button profile-action-button">
                   Log In

@@ -17,6 +17,8 @@ export function createStudentFormState() {
   return {
     email: "",
     full_name: "",
+    password: "",
+    password_confirm: "",
     citizenship: "",
     current_education: "",
     target_country: "",
@@ -28,11 +30,53 @@ export function createRecruiterFormState() {
   return {
     email: "",
     full_name: "",
+    password: "",
+    password_confirm: "",
     university_name: "",
     job_title: "",
     department: "",
     work_email: "",
   };
+}
+
+export const PASSWORD_MIN_LENGTH = 8;
+
+/**
+ * Inputs for a new password + a confirmation. Used on all three sign-up
+ * flows (student / recruiter / admin). The parent owns the form state and
+ * wires `name="password"` / `name="password_confirm"` into its reducer.
+ */
+export function PasswordFields({ form, onChange, suffix = "" }) {
+  return (
+    <>
+      <label>
+        Password
+        <input
+          id={`password${suffix}`}
+          name="password"
+          type="password"
+          autoComplete="new-password"
+          minLength={PASSWORD_MIN_LENGTH}
+          value={form.password || ""}
+          onChange={onChange}
+          required
+        />
+      </label>
+      <label>
+        Confirm password
+        <input
+          id={`password-confirm${suffix}`}
+          name="password_confirm"
+          type="password"
+          autoComplete="new-password"
+          minLength={PASSWORD_MIN_LENGTH}
+          value={form.password_confirm || ""}
+          onChange={onChange}
+          required
+        />
+      </label>
+    </>
+  );
 }
 
 function DegreeMultiSelect({ value, onToggle }) {

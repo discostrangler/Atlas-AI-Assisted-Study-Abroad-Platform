@@ -12,8 +12,51 @@ from .models import AccountProfile, RecruiterApplicationDetail, RecruiterProfile
 
 User = get_user_model()
 
+TEST_PASSWORD = "Testpass123!"
+_AUTH_PATHS = ("/api/auth/login",)
+_ONBOARDING_PREFIX = "/api/onboarding/"
+
+
+_MISSING = object()
+
+
+def _inject_password(client):
+    """Auto-attach ``TEST_PASSWORD`` to onboarding / login JSON posts.
+
+    Tests were written before the login endpoint required a password; rather
+    than rewrite every payload we patch the client's ``post`` method so it
+    transparently adds a default password when none is present. Non-auth
+    paths are passed through untouched (including unset ``content_type``,
+    which we must not clobber or Django's multipart default is lost).
+    """
+    original_post = client.post
+
+    def post(path, data=None, content_type=_MISSING, **kwargs):
+        should_inject = path in _AUTH_PATHS or (
+            isinstance(path, str) and path.startswith(_ONBOARDING_PREFIX)
+        )
+        if should_inject and content_type == "application/json":
+            if isinstance(data, (bytes, bytearray)):
+                body = data.decode("utf-8") if data else ""
+                parsed = json.loads(body) if body else {}
+            elif isinstance(data, str):
+                parsed = json.loads(data) if data else {}
+            else:
+                parsed = dict(data or {})
+            parsed.setdefault("password", TEST_PASSWORD)
+            data = json.dumps(parsed)
+
+        if content_type is _MISSING:
+            return original_post(path, data=data, **kwargs)
+        return original_post(path, data=data, content_type=content_type, **kwargs)
+
+    client.post = post
+    return client
+
 
 class AccountsApiTests(TestCase):
+    def setUp(self):
+        _inject_password(self.client)
     def test_student_onboarding_sets_session_and_me(self):
         payload = {
             "email": "student1@example.com",
@@ -282,8 +325,8 @@ class AccountsApiTests(TestCase):
         self.assertTrue(hard_delete_response.json()["deleted"])
 
     def test_deactivated_user_session_is_blocked(self):
-        student_client = Client()
-        admin_client = Client()
+        student_client = _inject_password(Client())
+        admin_client = _inject_password(Client())
 
         create_student = student_client.post(
             "/api/onboarding/student",

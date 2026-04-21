@@ -4,25 +4,42 @@ import ConversationalAssistant from "../components/ConversationalAssistant";
 import PageHero from "../components/PageHero";
 import ProgramCard from "../components/ProgramCard";
 
+const TUITION_FALLBACK = 200000;
+const TUITION_STEP = 1000;
+const TUITION_MIN = 5000;
+
 const defaultFilters = {
   query: "",
   country: "All",
   subject: "All",
   intake: "All",
-  tuitionMax: 200000,
+  tuitionMax: TUITION_FALLBACK,
   eligibleOnly: false,
   scholarshipOnly: false,
   internshipOnly: false,
   sortBy: "match",
 };
 
-function buildDefaultFilters(currentUser, availableCountries = []) {
+function computeTuitionCeiling(programs) {
+  const values = (programs || [])
+    .map((program) => Number(program?.tuition) || 0)
+    .filter((value) => value > 0);
+  if (values.length === 0) {
+    return TUITION_FALLBACK;
+  }
+  const rawMax = Math.max(...values);
+  const ceiling = Math.ceil(rawMax / TUITION_STEP) * TUITION_STEP;
+  return Math.max(ceiling, TUITION_MIN);
+}
+
+function buildDefaultFilters(currentUser, availableCountries = [], tuitionCeiling = TUITION_FALLBACK) {
   const targetCountry = currentUser?.profile?.target_country?.trim();
   const hasTargetCountry = targetCountry && availableCountries.includes(targetCountry);
 
   return {
     ...defaultFilters,
     country: hasTargetCountry ? targetCountry : "All",
+    tuitionMax: tuitionCeiling,
   };
 }
 
@@ -68,7 +85,8 @@ export default function DiscoveryPage({
   const availableCountries = countries.filter((country) => country !== "All");
   const selectedTargetCountry = currentUser?.profile?.target_country?.trim() || "";
   const profileCountryAvailable = Boolean(selectedTargetCountry && availableCountries.includes(selectedTargetCountry));
-  const [filters, setFilters] = useState(() => buildDefaultFilters(currentUser, availableCountries));
+  const tuitionCeiling = computeTuitionCeiling(programs);
+  const [filters, setFilters] = useState(() => buildDefaultFilters(currentUser, availableCountries, tuitionCeiling));
   const [assistantMessages, setAssistantMessages] = useState([]);
   const [assistantQuestion, setAssistantQuestion] = useState("");
   const [assistantState, setAssistantState] = useState("idle");
@@ -93,6 +111,18 @@ export default function DiscoveryPage({
       };
     });
   }, [profileCountryAvailable, selectedTargetCountry]);
+
+  useEffect(() => {
+    setFilters((currentFilters) => {
+      // When the catalog grows/shrinks, keep tuitionMax within the new range.
+      // If the user was pinned to the old ceiling (i.e. "no budget cap"), ride
+      // the ceiling up; otherwise only clamp down when it's above the new max.
+      if (currentFilters.tuitionMax > tuitionCeiling || currentFilters.tuitionMax === defaultFilters.tuitionMax) {
+        return { ...currentFilters, tuitionMax: tuitionCeiling };
+      }
+      return currentFilters;
+    });
+  }, [tuitionCeiling]);
 
   const filteredPrograms = sortPrograms(
     programs.filter((program) => {
@@ -210,7 +240,7 @@ export default function DiscoveryPage({
   }
 
   function resetFilters() {
-    setFilters(buildDefaultFilters(currentUser, availableCountries));
+    setFilters(buildDefaultFilters(currentUser, availableCountries, tuitionCeiling));
   }
 
   async function submitQuestion(questionText) {
@@ -283,7 +313,7 @@ export default function DiscoveryPage({
       <PageHero
         eyebrow="Discovery"
         title="Program search, filtering, and AI-based shortlisting"
-        summary="Start with hard constraints, refine with preferences, then shortlist and compare the strongest options. This first version uses local mock data and client-side filtering."
+        summary="Start with hard constraints, refine with preferences, then shortlist and compare the strongest options. Match scores combine your profile with recruiter catalog data, and Gemini re-ranks the top picks."
         actions={[
           { label: "Open shortlist", href: "/shortlist", variant: "button" },
           { label: "Compare selected", href: "/compare", variant: "button button-secondary" },
@@ -359,10 +389,10 @@ export default function DiscoveryPage({
               <input
                 className="range-input"
                 type="range"
-                min="5000"
-                max="200000"
-                step="1000"
-                value={filters.tuitionMax}
+                min={TUITION_MIN}
+                max={tuitionCeiling}
+                step={TUITION_STEP}
+                value={Math.min(filters.tuitionMax, tuitionCeiling)}
                 onChange={(event) => updateFilter("tuitionMax", Number(event.target.value))}
               />
             </div>

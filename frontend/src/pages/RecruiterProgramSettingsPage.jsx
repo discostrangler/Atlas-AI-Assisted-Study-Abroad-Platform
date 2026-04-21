@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import RecruiterApplicationDetailsSection from "../components/RecruiterApplicationDetailsSection";
 import { fetchRecruiterImportUrl } from "../api/recruiterApi";
-import { getInitialListingForm } from "../data/listingFormDefaults";
+import { createProgram, getProgramDetail, updateProgram } from "../api/trackingApi";
+import { emptyListingForm } from "../data/listingFormDefaults";
 import { parseListingFromFreeText } from "../utils/listingTextParse";
-import { loadSavedListingById, upsertSavedListing } from "../utils/listingStorage";
+import { buildProgramPayload, programToForm } from "../utils/listingPayloadMapper";
 
 const TABS = [
   { id: "program-info", label: "Program Info" },
@@ -55,27 +56,64 @@ function RubricBar({ label, pct, onPctChange }) {
 export default function RecruiterProgramSettingsPage({ currentUser }) {
   const { listingId } = useParams();
   const navigate = useNavigate();
-  const [form, setForm] = useState(() => getInitialListingForm(listingId));
+  const [form, setForm] = useState(() => emptyListingForm());
   const [saveBusy, setSaveBusy] = useState(false);
   const [pasteBox, setPasteBox] = useState("");
   const [importUrl, setImportUrl] = useState("");
   const [importLoading, setImportLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("program-info");
+  const [loadState, setLoadState] = useState("idle"); // idle | loading | ready | error
+  const [loadError, setLoadError] = useState("");
   const refProgramInfo = useRef(null);
   const refRequirements = useRef(null);
   const refDocuments = useRef(null);
   const refQuestions = useRef(null);
   const refReview = useRef(null);
 
-  useEffect(() => {
-    setForm(getInitialListingForm(listingId));
-    setPasteBox("");
-    setImportUrl("");
-  }, [listingId]);
-
   const isNew = !listingId || listingId === "new";
   const dept = currentUser?.profile?.department || "EECS Department";
   const school = currentUser?.profile?.university_name || "School of Engineering";
+
+  // Load the backing program from Supabase when editing an existing listing.
+  // For new listings we start from `emptyListingForm()` — no local cache.
+  useEffect(() => {
+    let active = true;
+    setPasteBox("");
+    setImportUrl("");
+    if (isNew) {
+      setForm(emptyListingForm());
+      setLoadState("ready");
+      setLoadError("");
+      return undefined;
+    }
+    const numericId = Number(listingId);
+    if (!Number.isFinite(numericId)) {
+      setLoadState("error");
+      setLoadError(
+        `Listing id "${listingId}" is not a backend program id. Open it from "My listings" to load the live row.`,
+      );
+      setForm(emptyListingForm());
+      return undefined;
+    }
+    async function load() {
+      setLoadState("loading");
+      setLoadError("");
+      try {
+        const program = await getProgramDetail(numericId);
+        if (!active) return;
+        setForm(programToForm(program, emptyListingForm()));
+        setLoadState("ready");
+      } catch (err) {
+        if (!active) return;
+        setLoadError(err?.message || "Failed to load program");
+        setLoadState("error");
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, [listingId, isNew]);
 
   const scrollMap = {
     "program-info": refProgramInfo,
@@ -126,24 +164,49 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
     window.alert(`Filled ${keys.length} field(s): ${keys.join(", ")}. Review and edit below.`);
   }
 
-  function saveListing() {
+  async function saveListing() {
     if (!form.programTitle?.trim()) {
       const ok = window.confirm("Program title is empty. Save this listing anyway?");
       if (!ok) return;
     }
     setSaveBusy(true);
     try {
-      const id = isNew ? `listing-${Date.now()}` : listingId;
-      const existing = loadSavedListingById(id);
-      upsertSavedListing({
-        id,
-        form,
-        createdAt: existing?.createdAt,
-      });
-      if (isNew) {
-        navigate(`/programs/${id}`, { replace: true });
+      const existingBackendId = !isNew && Number.isFinite(Number(listingId))
+        ? Number(listingId)
+        : null;
+
+      let payload;
+      try {
+        payload = buildProgramPayload(form, currentUser, {
+          partial: existingBackendId != null,
+        });
+      } catch (validationErr) {
+        window.alert(
+          `Cannot save yet. Missing / invalid:\n${validationErr.message}\n\nFill in the required fields and try again.`,
+        );
+        return;
       }
-      window.alert("Listing saved in this browser. Open “My listings” to see it in the table.");
+
+      try {
+        const saved = existingBackendId != null
+          ? await updateProgram(existingBackendId, payload)
+          : await createProgram(payload);
+
+        const backendId = Number(saved?.id);
+        if (Number.isFinite(backendId)) {
+          if (isNew || String(backendId) !== String(listingId)) {
+            navigate(`/programs/${backendId}`, { replace: true });
+          }
+          window.alert(
+            `Listing saved to Atlas (program #${backendId}). Open "My listings" to see it.`,
+          );
+        } else {
+          window.alert("Backend returned an unexpected response. Your edits may not have saved.");
+        }
+      } catch (apiErr) {
+        const msg = apiErr?.message || String(apiErr);
+        window.alert(`Save failed:\n${msg}\n\nFix the issue and try again.`);
+      }
     } finally {
       setSaveBusy(false);
     }
@@ -186,12 +249,18 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
         <div className="rps-save-bar-copy">
           <strong>Save your work</strong>
           <span className="rps-save-bar-hint">
-            Listings are stored in this browser (localStorage) until a backend API exists. Use <strong>Save listing</strong>, then check{" "}
-            <Link to="/listings">My listings</Link>.
+            All fields are stored in Supabase (<code>Program.listing_details</code> JSON). Required for
+            save: <em>program title</em>, <em>degree level</em>, and <em>entry term like "Fall 2026"</em>.
+            Open <Link to="/listings">My listings</Link> to see every listing you have saved.
           </span>
         </div>
         <div className="rps-save-bar-actions">
-          <button type="button" className="button" disabled={saveBusy} onClick={saveListing}>
+          <button
+            type="button"
+            className="button"
+            disabled={saveBusy || loadState === "loading"}
+            onClick={saveListing}
+          >
             {saveBusy ? "Saving…" : "Save listing"}
           </button>
           <Link to="/listings" className="button button-secondary">
@@ -199,6 +268,15 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
           </Link>
         </div>
       </div>
+
+      {loadState === "loading" ? (
+        <p className="rps-help" role="status">Loading listing from the server…</p>
+      ) : null}
+      {loadState === "error" ? (
+        <p className="rps-help" role="alert" style={{ color: "var(--danger, #b91c1c)" }}>
+          {loadError}
+        </p>
+      ) : null}
 
       <section className="rps-panel rps-import-panel" aria-label="Import from text">
         <h2 className="rps-section-title">Paste or upload text</h2>
@@ -297,6 +375,66 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
               <label className="rps-field">
                 Entry term
                 <input className="rps-input" value={form.entryTerm} onChange={setField("entryTerm")} />
+              </label>
+              <label className="rps-field">
+                Subject / major
+                <input
+                  className="rps-input"
+                  value={form.major}
+                  onChange={setField("major")}
+                  placeholder="e.g. Computer Science"
+                />
+              </label>
+              <label className="rps-field">
+                Country
+                <input
+                  className="rps-input"
+                  value={form.country}
+                  onChange={setField("country")}
+                  placeholder="e.g. USA"
+                />
+              </label>
+              <label className="rps-field">
+                City
+                <input
+                  className="rps-input"
+                  value={form.city}
+                  onChange={setField("city")}
+                  placeholder="e.g. New York"
+                />
+              </label>
+              <label className="rps-field">
+                Application deadline
+                <input
+                  className="rps-input"
+                  type="date"
+                  value={form.deadline}
+                  onChange={setField("deadline")}
+                />
+              </label>
+              <label className="rps-field">
+                Annual tuition (USD)
+                <input
+                  className="rps-input"
+                  type="number"
+                  min="0"
+                  step="100"
+                  value={form.tuition}
+                  onChange={setField("tuition")}
+                  placeholder="e.g. 65000"
+                />
+              </label>
+              <label className="rps-field">
+                Est. living cost / year (USD)
+                <input
+                  className="rps-input"
+                  type="number"
+                  min="0"
+                  step="100"
+                  value={form.livingCost}
+                  onChange={setField("livingCost")}
+                  placeholder="e.g. 24000"
+                />
               </label>
             </div>
             <label className="rps-field rps-field--block">

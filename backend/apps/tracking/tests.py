@@ -1,8 +1,11 @@
+import json
 import os
 from unittest.mock import patch
 
 from django.test import TestCase
 from django.contrib.auth import get_user_model
+
+from apps.accounts.tests import _inject_password
 
 from .models import Application, Program, Shortlist, Task
 from .services import ensure_demo_data
@@ -13,6 +16,7 @@ User = get_user_model()
 class TrackingPageTests(TestCase):
     def setUp(self):
         ensure_demo_data()
+        _inject_password(self.client)
 
     def _signup_student(self):
         response = self.client.post(
@@ -77,9 +81,16 @@ class TrackingPageTests(TestCase):
     def test_application_creation_and_task_toggle(self):
         user_id = self._signup_student()
         applications_before = Application.objects.count()
+        active_program = (
+            Program.objects.filter(is_active=True)
+            .exclude(application__user_id=user_id)
+            .order_by("id")
+            .first()
+        )
+        self.assertIsNotNone(active_program, "ensure_demo_data should seed active programs")
         create_response = self.client.post(
             "/api/applications",
-            data='{"program_id": 3}',
+            data=json.dumps({"program_id": active_program.id}),
             content_type="application/json",
         )
         self.assertEqual(create_response.status_code, 200)

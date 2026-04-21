@@ -1,10 +1,16 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { patchRecruiterApplicationDecision } from "../api/recruiterApi";
+import {
+  fetchApplicationRubric,
+  fetchRecruiterApplicationDetail,
+  patchRecruiterApplication,
+  patchRecruiterApplicationDecision,
+  putApplicationRubric,
+} from "../api/recruiterApi";
 import PageHero from "../components/PageHero";
-import { RECRUITER_APPLICANT_DECISION_ACTIONS, RECRUITER_DEMO_ALERT_SUFFIX } from "../data/recruiterApplicationActions";
-import { getApplicantFile } from "../data/recruiterApplicantFile";
-import { INBOX_STATUS_LABELS } from "../data/recruiterMockInbox";
+import { RECRUITER_APPLICANT_DECISION_ACTIONS } from "../data/recruiterApplicationActions";
+import { buildApplicantFileFromBackend } from "../data/recruiterApplicantFile";
+import { INBOX_STATUS_LABELS } from "../data/recruiterInboxUi";
 import { decisionToInboxStatus, resolveBackendApplicationId } from "../utils/recruiterApplicationId";
 
 function statusBadgeClass(status) {
@@ -41,22 +47,143 @@ function DecisionBar({ onDecision, busy }) {
 
 export default function RecruiterApplicantDetailPage() {
   const { applicationId } = useParams();
-  const file = getApplicantFile(applicationId);
   const [inboxStatus, setInboxStatus] = useState(null);
   const [decisionBusy, setDecisionBusy] = useState(false);
+  const [backendDetail, setBackendDetail] = useState(null);
+  const [backendState, setBackendState] = useState("idle");
+  const [backendError, setBackendError] = useState("");
+  const [notesDraft, setNotesDraft] = useState("");
+  const [notesBusy, setNotesBusy] = useState(false);
+  const [reviewerEmailDraft, setReviewerEmailDraft] = useState("");
+  const [reviewerBusy, setReviewerBusy] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [rubricRowsLive, setRubricRowsLive] = useState(null);
+  const [rubricBusy, setRubricBusy] = useState(false);
+  const [rubricLoading, setRubricLoading] = useState(false);
+  const [rubricError, setRubricError] = useState("");
 
-  const backendApplicationId = useMemo(() => {
-    if (!file) return null;
-    return resolveBackendApplicationId(applicationId, file.summary.backendApplicationId);
-  }, [applicationId, file]);
+  const backendApplicationId = useMemo(
+    () => resolveBackendApplicationId(applicationId, null),
+    [applicationId],
+  );
+
+  useEffect(() => {
+    let active = true;
+    if (backendApplicationId == null) {
+      setBackendDetail(null);
+      setBackendState("idle");
+      setRubricRowsLive(null);
+      return undefined;
+    }
+    async function refresh() {
+      setBackendState("loading");
+      setBackendError("");
+      setRubricLoading(true);
+      setRubricError("");
+      try {
+        const [detail, rubric] = await Promise.all([
+          fetchRecruiterApplicationDetail(backendApplicationId),
+          fetchApplicationRubric(backendApplicationId).catch((err) => {
+            setRubricError(err?.message || "Failed to load rubric");
+            return null;
+          }),
+        ]);
+        if (!active) return;
+        setBackendDetail(detail);
+        setNotesDraft(detail.internal_notes || "");
+        setBackendState("ready");
+        if (rubric && Array.isArray(rubric.rows)) {
+          setRubricRowsLive({
+            rows: rubric.rows,
+            currentReviewerUserId: rubric.current_reviewer_user_id ?? null,
+          });
+        }
+      } catch (err) {
+        if (!active) return;
+        setBackendError(err?.message || "Failed to load application detail");
+        setBackendState("error");
+      } finally {
+        if (active) setRubricLoading(false);
+      }
+    }
+    refresh();
+    return () => {
+      active = false;
+    };
+  }, [backendApplicationId]);
+
+  const file = useMemo(() => {
+    if (backendDetail) return buildApplicantFileFromBackend(backendDetail);
+    return null;
+  }, [backendDetail]);
+
+  /**
+   * Rubric draft rows shown in the sidebar. Seeded from:
+   *  1. Live rows keyed by the current reviewer (if any)
+   *  2. Otherwise the applicant-file default criteria (empty scores)
+   * Local edits update `rubricLocal` via setRubricScore / setRubricWeight.
+   *
+   * IMPORTANT: This and the hooks below MUST run on every render to keep the
+   * hook order stable (React crashes with "Rendered more hooks than during the
+   * previous render" if they sit after the `if (!file)` early-return).
+   */
+  const rubricDraft = useMemo(() => {
+    const currentReviewerId = rubricRowsLive?.currentReviewerUserId ?? null;
+    const myLiveRows = (rubricRowsLive?.rows || []).filter(
+      (r) => r.reviewer?.id === currentReviewerId && currentReviewerId != null,
+    );
+    if (myLiveRows.length > 0) {
+      return myLiveRows.map((r) => ({
+        key: r.key,
+        label: r.label || r.key,
+        weight_pct: r.weight_pct,
+        score: r.score == null ? "" : String(r.score),
+      }));
+    }
+    return (file?.rubricRows || []).map((r) => ({
+      key: r.key,
+      label: r.label,
+      weight_pct: r.weightPct,
+      score: "",
+    }));
+  }, [rubricRowsLive, file?.rubricRows]);
+
+  const [rubricLocal, setRubricLocal] = useState(null);
+
+  useEffect(() => {
+    setRubricLocal(rubricDraft);
+  }, [rubricDraft]);
+
+  const rubricEffective = rubricLocal ?? rubricDraft;
+
+  const rubricTotalWeighted = useMemo(() => {
+    const rows = rubricEffective;
+    let weightedSum = 0;
+    let weightSum = 0;
+    for (const r of rows) {
+      const s = r.score === "" || r.score == null ? null : Number(r.score);
+      const w = Number(r.weight_pct);
+      if (s == null || !Number.isFinite(s) || !Number.isFinite(w)) continue;
+      weightedSum += s * w;
+      weightSum += w;
+    }
+    return weightSum > 0 ? weightedSum / weightSum : null;
+  }, [rubricEffective]);
 
   if (!file) {
+    const loading = backendApplicationId != null && backendState === "loading";
     return (
       <>
         <PageHero
           eyebrow="Recruiter"
-          title="Application not found"
-          summary="This ID is not in the mock dataset. Try an application from the inbox (e.g. app-4821). Legacy link sample-001 maps to app-4821."
+          title={loading ? "Loading application…" : "Application not found"}
+          summary={
+            loading
+              ? "Fetching this application from Supabase."
+              : backendError
+                ? `Backend error: ${backendError}`
+                : "Open an application from the inbox to load it; the URL id did not resolve to a backend application."
+          }
         />
         <p className="rad-foot">
           <Link to="/inbox">← Back to applications inbox</Link>
@@ -73,9 +200,7 @@ export default function RecruiterApplicantDetailPage() {
     const label =
       RECRUITER_APPLICANT_DECISION_ACTIONS.find((a) => a.id === actionId)?.label ?? actionId;
     if (backendApplicationId == null) {
-      window.alert(
-        `${label}: no backend application id for this row — set backendApplicationId on the mock row or use app-<id> matching tracking.Application.id. (${RECRUITER_DEMO_ALERT_SUFFIX})`,
-      );
+      window.alert(`${label}: no backend application id resolved for this URL.`);
       return;
     }
     setDecisionBusy(true);
@@ -87,6 +212,124 @@ export default function RecruiterApplicantDetailPage() {
       window.alert(e?.message || String(e));
     } finally {
       setDecisionBusy(false);
+    }
+  }
+
+  async function onSaveNotes() {
+    if (backendApplicationId == null) {
+      window.alert("Internal notes require a backend application id.");
+      return;
+    }
+    setNotesBusy(true);
+    try {
+      const res = await patchRecruiterApplication(backendApplicationId, {
+        internal_notes: notesDraft,
+      });
+      setBackendDetail((prev) => (prev ? { ...prev, ...res } : res));
+    } catch (e) {
+      window.alert(e?.message || String(e));
+    } finally {
+      setNotesBusy(false);
+    }
+  }
+
+  async function onAssignReviewer() {
+    if (backendApplicationId == null) {
+      window.alert("Reviewer assignment requires a backend application id.");
+      return;
+    }
+    setReviewerBusy(true);
+    try {
+      const res = await patchRecruiterApplication(backendApplicationId, {
+        reviewer_email: reviewerEmailDraft,
+      });
+      setBackendDetail((prev) => (prev ? { ...prev, ...res } : res));
+      setReviewerEmailDraft("");
+    } catch (e) {
+      window.alert(e?.message || String(e));
+    } finally {
+      setReviewerBusy(false);
+    }
+  }
+
+  async function onClearReviewer() {
+    if (backendApplicationId == null) return;
+    setReviewerBusy(true);
+    try {
+      const res = await patchRecruiterApplication(backendApplicationId, {
+        reviewer_user_id: null,
+      });
+      setBackendDetail((prev) => (prev ? { ...prev, ...res } : res));
+    } catch (e) {
+      window.alert(e?.message || String(e));
+    } finally {
+      setReviewerBusy(false);
+    }
+  }
+
+  async function onMarkUnderReview() {
+    if (backendApplicationId == null) return;
+    setStatusBusy(true);
+    try {
+      const res = await patchRecruiterApplication(backendApplicationId, {
+        status: "under_review",
+      });
+      setBackendDetail((prev) => (prev ? { ...prev, ...res } : res));
+      setInboxStatus("under_review");
+    } catch (e) {
+      window.alert(e?.message || String(e));
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
+  const liveReviewer = backendDetail?.reviewer || null;
+  const liveStatus = backendDetail?.status || null;
+
+  function setRubricScore(idx, value) {
+    setRubricLocal((prev) => {
+      const base = prev ?? rubricDraft;
+      const copy = base.map((r, i) => (i === idx ? { ...r, score: value } : r));
+      return copy;
+    });
+  }
+
+  function setRubricWeight(idx, value) {
+    setRubricLocal((prev) => {
+      const base = prev ?? rubricDraft;
+      const copy = base.map((r, i) => (i === idx ? { ...r, weight_pct: value } : r));
+      return copy;
+    });
+  }
+
+  async function onSaveRubric() {
+    if (backendApplicationId == null) {
+      window.alert("Rubric saving requires a backend application id.");
+      return;
+    }
+    const rows = rubricEffective.map((r) => {
+      const rawScore = r.score;
+      const scoreNum =
+        rawScore === "" || rawScore == null ? null : Number(rawScore);
+      return {
+        key: r.key,
+        label: r.label || r.key,
+        weight_pct: Math.max(0, Math.min(100, Math.round(Number(r.weight_pct) || 0))),
+        score: Number.isFinite(scoreNum) ? scoreNum : null,
+      };
+    });
+    setRubricBusy(true);
+    try {
+      const res = await putApplicationRubric(backendApplicationId, rows);
+      setRubricRowsLive({
+        rows: res.rows || [],
+        currentReviewerUserId: res.current_reviewer_user_id ?? null,
+      });
+      setRubricLocal(null);
+    } catch (e) {
+      window.alert(e?.message || String(e));
+    } finally {
+      setRubricBusy(false);
     }
   }
 
@@ -109,8 +352,13 @@ export default function RecruiterApplicantDetailPage() {
           </p>
         </div>
         <div className="rad-header-badges">
-          <span className={statusBadgeClass(row.status)}>{file.statusLabel}</span>
+          <span className={statusBadgeClass(displayStatus)}>{displayStatusLabel}</span>
           <span className="rad-pill">Completeness {row.completenessPct}%</span>
+          {backendApplicationId != null ? (
+            <span className="rad-pill" title={`Backend Application #${backendApplicationId}`}>
+              Live #{backendApplicationId}
+            </span>
+          ) : null}
         </div>
       </header>
 
@@ -129,7 +377,7 @@ export default function RecruiterApplicantDetailPage() {
               </div>
               <div>
                 <dt>Prior institution</dt>
-                <dd>{row.priorSchool}</dd>
+                <dd>{row.priorSchool || "—"}</dd>
               </div>
             </dl>
           </section>
@@ -236,37 +484,165 @@ export default function RecruiterApplicantDetailPage() {
         <aside className="rad-aside">
           <section className="planner-panel rad-panel rad-sticky">
             <h2 className="rad-h2">Rubric score</h2>
-            <p className="rad-muted">Weighted breakdown (out of 10)</p>
-            {file.rubricTotal != null ? (
+            <p className="rad-muted">Weighted breakdown (out of 10, per reviewer).</p>
+            {rubricTotalWeighted != null ? (
               <p className="rad-total">
-                Total <strong>{file.rubricTotal.toFixed(1)}</strong> / 10
+                Your weighted total <strong>{rubricTotalWeighted.toFixed(2)}</strong> / 10
               </p>
             ) : (
               <p className="rad-muted">Not scored yet</p>
             )}
+            {rubricLoading ? <p className="rad-muted">Loading rubric…</p> : null}
+            {rubricError ? <p className="rad-muted" style={{ color: "var(--danger, #b91c1c)" }}>{rubricError}</p> : null}
             <ul className="rad-rubric-list">
-              {file.rubricRows.map((r) => (
+              {rubricEffective.map((r, idx) => (
                 <li key={r.key} className="rad-rubric-row">
                   <span className="rad-rubric-label">{r.label}</span>
-                  <span className="rad-rubric-w">{r.weightPct}%</span>
-                  <span className="rad-rubric-s">{r.score != null ? r.score.toFixed(1) : "—"}</span>
+                  <label className="rad-rubric-w" aria-label={`Weight for ${r.label}`}>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={1}
+                      className="rad-input rad-input--mini"
+                      value={r.weight_pct ?? 0}
+                      onChange={(e) => setRubricWeight(idx, e.target.value)}
+                      disabled={backendApplicationId == null || rubricBusy}
+                    />
+                    %
+                  </label>
+                  <label className="rad-rubric-s" aria-label={`Score for ${r.label}`}>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      step={0.1}
+                      className="rad-input rad-input--mini"
+                      placeholder="—"
+                      value={r.score ?? ""}
+                      onChange={(e) => setRubricScore(idx, e.target.value)}
+                      disabled={backendApplicationId == null || rubricBusy}
+                    />
+                  </label>
                 </li>
               ))}
             </ul>
+            <button
+              type="button"
+              className="button rad-btn-small"
+              onClick={onSaveRubric}
+              disabled={backendApplicationId == null || rubricBusy}
+              style={{ marginTop: "0.5rem" }}
+            >
+              {rubricBusy ? "Saving…" : "Save my rubric"}
+            </button>
+            {backendApplicationId == null ? (
+              <p className="rad-muted" style={{ marginTop: "0.5rem" }}>
+                Demo row — scores persist only after this links to a backend application.
+              </p>
+            ) : (
+              <p className="rad-muted" style={{ marginTop: "0.5rem" }}>
+                Weights and scores are stored per reviewer (you). Other reviewers' rows are preserved.
+              </p>
+            )}
           </section>
 
           <section className="planner-panel rad-panel">
-            <h2 className="rad-h2">Reviewers</h2>
-            <ul className="rad-readers">
-              {file.assignedReaders.map((name) => (
-                <li key={name}>{name}</li>
-              ))}
-            </ul>
+            <h2 className="rad-h2">Reviewer</h2>
+            {backendApplicationId == null ? (
+              <p className="rad-muted">
+                Demo row — reviewer assignment becomes live once this links to a backend application.
+              </p>
+            ) : (
+              <>
+                {liveReviewer ? (
+                  <div className="rad-reviewer-current">
+                    <p className="rad-reviewer-name">
+                      <strong>{liveReviewer.full_name || "(no name)"}</strong>
+                    </p>
+                    <p className="rad-muted">{liveReviewer.email}</p>
+                    <button
+                      type="button"
+                      className="button button-secondary rad-btn-small"
+                      onClick={onClearReviewer}
+                      disabled={reviewerBusy}
+                    >
+                      {reviewerBusy ? "Saving…" : "Clear reviewer"}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="rad-muted">No reviewer assigned.</p>
+                )}
+                <label className="rad-reviewer-assign">
+                  <span className="rad-mini">Assign by email</span>
+                  <input
+                    type="email"
+                    className="rad-input"
+                    placeholder="reviewer@school.edu"
+                    value={reviewerEmailDraft}
+                    onChange={(e) => setReviewerEmailDraft(e.target.value)}
+                    disabled={reviewerBusy}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="button rad-btn-small"
+                  onClick={onAssignReviewer}
+                  disabled={reviewerBusy || !reviewerEmailDraft.trim()}
+                >
+                  {reviewerBusy ? "Saving…" : "Assign reviewer"}
+                </button>
+                <p className="rad-muted" style={{ marginTop: "0.5rem" }}>
+                  Reviewer must already have an active Atlas account (recruiter or admin).
+                </p>
+              </>
+            )}
+          </section>
+
+          <section className="planner-panel rad-panel">
+            <h2 className="rad-h2">Status</h2>
+            <p className="rad-muted" style={{ marginBottom: "0.5rem" }}>
+              Backend status: <code>{liveStatus || "—"}</code>
+            </p>
+            {backendApplicationId != null && liveStatus !== "under_review" && liveStatus !== "decision" ? (
+              <button
+                type="button"
+                className="button button-secondary rad-btn-small"
+                onClick={onMarkUnderReview}
+                disabled={statusBusy}
+              >
+                {statusBusy ? "Saving…" : "Mark under review"}
+              </button>
+            ) : null}
           </section>
 
           <section className="planner-panel rad-panel">
             <h2 className="rad-h2">Internal notes</h2>
-            <textarea className="rad-notes" readOnly rows={5} placeholder={file.internalNotesPlaceholder} defaultValue="" />
+            <p className="rad-muted" style={{ marginBottom: "0.5rem" }}>
+              Private to recruiter/admin; never shown to the applicant.
+            </p>
+            <textarea
+              className="rad-notes"
+              rows={6}
+              placeholder={file.internalNotesPlaceholder}
+              value={notesDraft}
+              onChange={(e) => setNotesDraft(e.target.value)}
+              disabled={backendApplicationId == null || backendState === "loading"}
+            />
+            <button
+              type="button"
+              className="button rad-btn-small"
+              onClick={onSaveNotes}
+              disabled={notesBusy || backendApplicationId == null}
+              style={{ marginTop: "0.5rem" }}
+            >
+              {notesBusy ? "Saving…" : "Save notes"}
+            </button>
+            {backendApplicationId == null ? (
+              <p className="rad-muted" style={{ marginTop: "0.5rem" }}>
+                Demo row — notes persist only after this links to a live backend application.
+              </p>
+            ) : null}
           </section>
         </aside>
       </div>

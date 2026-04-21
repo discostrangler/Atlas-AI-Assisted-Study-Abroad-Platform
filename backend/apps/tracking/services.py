@@ -265,6 +265,7 @@ def create_program(
     min_gpa=0,
     english_requirement: str = "",
     eligible: bool = True,
+    listing_details: dict | None = None,
 ):
     return Program.objects.create(
         created_by=created_by,
@@ -286,6 +287,7 @@ def create_program(
         english_requirement=(english_requirement or "").strip(),
         eligible=bool(eligible),
         is_active=True,
+        listing_details=dict(listing_details) if isinstance(listing_details, dict) else {},
     )
 
 
@@ -310,6 +312,7 @@ def update_program(
     english_requirement: str | None = None,
     eligible: bool | None = None,
     is_active: bool | None = None,
+    listing_details: dict | None = None,
 ) -> Program:
     if name is not None:
         program.name = name.strip()
@@ -347,6 +350,8 @@ def update_program(
         program.eligible = bool(eligible)
     if is_active is not None:
         program.is_active = bool(is_active)
+    if listing_details is not None:
+        program.listing_details = dict(listing_details) if isinstance(listing_details, dict) else {}
     program.save()
     return program
 

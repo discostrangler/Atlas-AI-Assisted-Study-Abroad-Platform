@@ -4,11 +4,15 @@ from django.test import TestCase
 from apps.tracking.models import Program
 from apps.tracking.services import create_application
 from apps.planning.services import PLAN_CACHE, get_saved_plan
+from apps.accounts.tests import _inject_password
 
 User = get_user_model()
 
 
 class PlanningApiTests(TestCase):
+    def setUp(self):
+        _inject_password(self.client)
+
     def _signup_student(self):
         response = self.client.post(
             "/api/onboarding/student",

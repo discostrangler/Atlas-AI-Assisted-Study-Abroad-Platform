@@ -30,6 +30,11 @@ class Program(models.Model):
     english_requirement = models.CharField(max_length=128, blank=True)
     eligible = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
+    # Free-form blob holding recruiter listing-editor fields that the rest of
+    # the platform does not need as first-class columns (description, rubric
+    # weights, documents / questions text, funding text, contact info, etc.).
+    # Stored as JSON on Supabase so all editor content is persisted server-side.
+    listing_details = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["name"]
@@ -52,6 +57,7 @@ class ApplicationStatus(models.TextChoices):
     NOT_STARTED = "not_started", "Not started"
     IN_PROGRESS = "in_progress", "In progress"
     SUBMITTED = "submitted", "Submitted"
+    UNDER_REVIEW = "under_review", "Under review"
     DECISION = "decision", "Decision"
 
 
@@ -61,6 +67,51 @@ class DecisionOutcome(models.TextChoices):
     ADMIT = "admit", "Admit"
     WAITLIST = "waitlist", "Waitlist"
     REJECT = "reject", "Reject"
+
+
+class ApplicationRubricScore(models.Model):
+    """Per-criterion score entry for a single application+reviewer pair.
+
+    Example rows:
+        (application=42, reviewer=7, key='research', weight_pct=30, score=8.5)
+        (application=42, reviewer=7, key='sop',      weight_pct=20, score=7.0)
+
+    Uniqueness: one (application, reviewer, key) tuple. Multiple reviewers may
+    each hold their own scoring rows; the UI aggregates them client-side.
+    Weights are stored per row so a recruiter can freely change them between
+    applications (they mirror the listing's rubric tab).
+    """
+
+    application = models.ForeignKey(
+        "Application",
+        on_delete=models.CASCADE,
+        related_name="rubric_scores",
+    )
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="rubric_scores",
+    )
+    key = models.CharField(max_length=64)
+    label = models.CharField(max_length=120, blank=True)
+    weight_pct = models.PositiveSmallIntegerField(default=0)
+    score = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["application", "reviewer", "key"],
+                name="unique_rubric_per_reviewer_key",
+            )
+        ]
+        indexes = [models.Index(fields=["application", "reviewer"])]
+
+    def __str__(self) -> str:
+        return f"Rubric({self.application_id}, {self.key}, {self.score})"
 
 
 class Application(models.Model):
@@ -74,6 +125,23 @@ class Application(models.Model):
         blank=True,
     )
     notes = models.TextField(blank=True)
+    # Recruiter / admin-only metadata (students do not read these in their UI).
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewing_applications",
+        help_text="Recruiter or admin assigned to review this application.",
+    )
+    internal_notes = models.TextField(
+        blank=True,
+        help_text="Private notes visible only to recruiter/admin; never returned on student endpoints.",
+    )
+    # Submission-time snapshot the student / system writes (GPA, test scores,
+    # LOR list, uploaded documents, program-question answers, class rank …).
+    # Recruiter detail page renders directly from this blob instead of a mock.
+    applicant_snapshot = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
