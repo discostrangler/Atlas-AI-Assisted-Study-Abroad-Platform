@@ -1,6 +1,11 @@
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { patchRecruiterApplicationDecision } from "../api/recruiterApi";
 import PageHero from "../components/PageHero";
+import { RECRUITER_APPLICANT_DECISION_ACTIONS, RECRUITER_DEMO_ALERT_SUFFIX } from "../data/recruiterApplicationActions";
 import { getApplicantFile } from "../data/recruiterApplicantFile";
+import { INBOX_STATUS_LABELS } from "../data/recruiterMockInbox";
+import { decisionToInboxStatus, resolveBackendApplicationId } from "../utils/recruiterApplicationId";
 
 function statusBadgeClass(status) {
   const map = {
@@ -13,20 +18,22 @@ function statusBadgeClass(status) {
   return map[status] || "rad-badge";
 }
 
-function DecisionBar({ onDecision }) {
+function DecisionBar({ onDecision, busy }) {
   return (
     <div className="rad-decision-bar">
-      <p className="rad-decision-label">Final decision (demo)</p>
+      <p className="rad-decision-label">Final decision</p>
       <div className="rad-decision-actions">
-        <button type="button" className="button" onClick={() => onDecision("Admit")}>
-          Admit
-        </button>
-        <button type="button" className="button button-secondary" onClick={() => onDecision("Waitlist")}>
-          Waitlist
-        </button>
-        <button type="button" className="button button-secondary" onClick={() => onDecision("Reject")}>
-          Reject
-        </button>
+        {RECRUITER_APPLICANT_DECISION_ACTIONS.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            className={a.buttonClassName}
+            disabled={busy}
+            onClick={() => onDecision(a.id)}
+          >
+            {a.label}
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -35,10 +42,13 @@ function DecisionBar({ onDecision }) {
 export default function RecruiterApplicantDetailPage() {
   const { applicationId } = useParams();
   const file = getApplicantFile(applicationId);
+  const [inboxStatus, setInboxStatus] = useState(null);
+  const [decisionBusy, setDecisionBusy] = useState(false);
 
-  function onDecision(label) {
-    window.alert(`${label}: not connected to backend (mock).`);
-  }
+  const backendApplicationId = useMemo(() => {
+    if (!file) return null;
+    return resolveBackendApplicationId(applicationId, file.summary.backendApplicationId);
+  }, [applicationId, file]);
 
   if (!file) {
     return (
@@ -56,6 +66,29 @@ export default function RecruiterApplicantDetailPage() {
   }
 
   const row = file.summary;
+  const displayStatus = inboxStatus ?? row.status;
+  const displayStatusLabel = INBOX_STATUS_LABELS[displayStatus] ?? file.statusLabel;
+
+  async function onDecision(actionId) {
+    const label =
+      RECRUITER_APPLICANT_DECISION_ACTIONS.find((a) => a.id === actionId)?.label ?? actionId;
+    if (backendApplicationId == null) {
+      window.alert(
+        `${label}: no backend application id for this row — set backendApplicationId on the mock row or use app-<id> matching tracking.Application.id. (${RECRUITER_DEMO_ALERT_SUFFIX})`,
+      );
+      return;
+    }
+    setDecisionBusy(true);
+    try {
+      const res = await patchRecruiterApplicationDecision(backendApplicationId, actionId);
+      const next = decisionToInboxStatus(res.decision_outcome);
+      if (next) setInboxStatus(next);
+    } catch (e) {
+      window.alert(e?.message || String(e));
+    } finally {
+      setDecisionBusy(false);
+    }
+  }
 
   return (
     <>
@@ -69,7 +102,7 @@ export default function RecruiterApplicantDetailPage() {
         <div>
           <h1 className="rad-title">{row.name}</h1>
           <p className="rad-meta">
-            {row.id} · {row.program} · {row.roundLabel}
+            {row.id} · {row.program} · {row.roundLabel ?? "—"}
           </p>
           <p className="rad-meta">
             Submitted {row.submittedAt} · Citizenship {file.citizenship}
@@ -193,7 +226,11 @@ export default function RecruiterApplicantDetailPage() {
             </ul>
           </section>
 
-          <DecisionBar onDecision={onDecision} />
+          <DecisionBar onDecision={onDecision} busy={decisionBusy} />
+          <p className="rad-muted" style={{ marginTop: "0.75rem" }}>
+            On success, the tracking application moves to status <code>decision</code> and the outcome appears on the student
+            Applications page.
+          </p>
         </div>
 
         <aside className="rad-aside">

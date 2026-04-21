@@ -40,13 +40,13 @@ def api_recruiter_application_details(request):
 
 
 @csrf_exempt
-def api_recruiter_application_detail_item(request, detail_id: int):
+def api_recruiter_application_detail_item(request, posting_id: int):
     account, err = require_role(request, UserRole.RECRUITER)
     if err:
         return err
 
     user = account.user
-    row = get_owned_detail(user, detail_id)
+    row = get_owned_detail(user, posting_id)
     if not row:
         return JsonResponse({"detail": "Not found"}, status=404)
 

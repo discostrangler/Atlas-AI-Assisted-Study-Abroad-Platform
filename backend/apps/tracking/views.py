@@ -383,6 +383,7 @@ def api_applications_overview(request):
                 {
                     "id": a.id,
                     "status": a.status,
+                    "decision_outcome": a.decision_outcome or None,
                     "program": {
                         "id": a.program.id,
                         "name": a.program.name,
@@ -412,6 +413,7 @@ def api_application_detail(request, app_id: int):
         {
             "id": application.id,
             "status": application.status,
+            "decision_outcome": application.decision_outcome or None,
             "notes": application.notes or "",
             "created_at": application.created_at.isoformat() if application.created_at else None,
             "updated_at": application.updated_at.isoformat() if application.updated_at else None,
@@ -472,6 +474,7 @@ def api_timeline_overview(request):
         {
             "id": a.id,
             "status": a.status,
+            "decision_outcome": a.decision_outcome or None,
             "program": {
                 "id": a.program.id,
                 "name": a.program.name,
@@ -493,6 +496,7 @@ def api_timeline_overview(request):
             selected = {
                 "id": application.id,
                 "status": application.status,
+                "decision_outcome": application.decision_outcome or None,
                 "program": {
                     "id": application.program.id,
                     "name": application.program.name,

@@ -55,10 +55,24 @@ class ApplicationStatus(models.TextChoices):
     DECISION = "decision", "Decision"
 
 
+class DecisionOutcome(models.TextChoices):
+    """Final outcome set by institutional recruiter (surfaced to the applicant)."""
+
+    ADMIT = "admit", "Admit"
+    WAITLIST = "waitlist", "Waitlist"
+    REJECT = "reject", "Reject"
+
+
 class Application(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="applications")
     program = models.ForeignKey(Program, on_delete=models.CASCADE, related_name="applications")
     status = models.CharField(max_length=32, choices=ApplicationStatus.choices, default=ApplicationStatus.NOT_STARTED)
+    decision_outcome = models.CharField(
+        max_length=32,
+        choices=DecisionOutcome.choices,
+        null=True,
+        blank=True,
+    )
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

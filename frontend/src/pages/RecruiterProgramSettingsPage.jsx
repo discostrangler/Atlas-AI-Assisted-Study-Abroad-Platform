@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import RecruiterApplicationDetailsSection from "../components/RecruiterApplicationDetailsSection";
+import { fetchRecruiterImportUrl } from "../api/recruiterApi";
 import { getInitialListingForm } from "../data/listingFormDefaults";
 import { parseListingFromFreeText } from "../utils/listingTextParse";
+import { loadSavedListingById, upsertSavedListing } from "../utils/listingStorage";
 
 const TABS = [
   { id: "program-info", label: "Program Info" },
@@ -52,8 +54,12 @@ function RubricBar({ label, pct, onPctChange }) {
 
 export default function RecruiterProgramSettingsPage({ currentUser }) {
   const { listingId } = useParams();
+  const navigate = useNavigate();
   const [form, setForm] = useState(() => getInitialListingForm(listingId));
+  const [saveBusy, setSaveBusy] = useState(false);
   const [pasteBox, setPasteBox] = useState("");
+  const [importUrl, setImportUrl] = useState("");
+  const [importLoading, setImportLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("program-info");
   const refProgramInfo = useRef(null);
   const refRequirements = useRef(null);
@@ -64,6 +70,7 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
   useEffect(() => {
     setForm(getInitialListingForm(listingId));
     setPasteBox("");
+    setImportUrl("");
   }, [listingId]);
 
   const isNew = !listingId || listingId === "new";
@@ -87,15 +94,59 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
     return (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   }
 
+  async function onFetchFromUrl() {
+    const u = importUrl.trim();
+    if (!u) {
+      window.alert("Paste a full URL (https://…).");
+      return;
+    }
+    setImportLoading(true);
+    try {
+      const data = await fetchRecruiterImportUrl(u);
+      const block = [data.fetched_title ? `# ${data.fetched_title}\n` : "", data.text || ""].join("\n").trim();
+      setPasteBox(block);
+      window.alert("Page text loaded into the box. Review it, then click “Parse & fill fields”.");
+    } catch (e) {
+      window.alert(e.message || "Could not import this URL.");
+    } finally {
+      setImportLoading(false);
+    }
+  }
+
   function applyParsedPaste() {
     const patch = parseListingFromFreeText(pasteBox);
     const keys = Object.keys(patch);
     if (keys.length === 0) {
-      window.alert("No fields could be inferred. Try pasting a program brochure or bullet list with GPA, TOEFL, deadlines, or a URL.");
+      window.alert(
+        "No fields could be inferred. Try pasting plain text (not a screenshot) with lines like: minimum GPA, TOEFL/IELTS scores, application fee, deadlines, GRE, or a program URL.",
+      );
       return;
     }
     setForm((f) => ({ ...f, ...patch }));
     window.alert(`Filled ${keys.length} field(s): ${keys.join(", ")}. Review and edit below.`);
+  }
+
+  function saveListing() {
+    if (!form.programTitle?.trim()) {
+      const ok = window.confirm("Program title is empty. Save this listing anyway?");
+      if (!ok) return;
+    }
+    setSaveBusy(true);
+    try {
+      const id = isNew ? `listing-${Date.now()}` : listingId;
+      const existing = loadSavedListingById(id);
+      upsertSavedListing({
+        id,
+        form,
+        createdAt: existing?.createdAt,
+      });
+      if (isNew) {
+        navigate(`/programs/${id}`, { replace: true });
+      }
+      window.alert("Listing saved in this browser. Open “My listings” to see it in the table.");
+    } finally {
+      setSaveBusy(false);
+    }
   }
 
   async function onImportFile(e) {
@@ -131,16 +182,47 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
         <span>{isNew ? "New listing" : "Edit listing"}</span>
       </nav>
 
+      <div className="rps-save-bar" role="region" aria-label="Save listing">
+        <div className="rps-save-bar-copy">
+          <strong>Save your work</strong>
+          <span className="rps-save-bar-hint">
+            Listings are stored in this browser (localStorage) until a backend API exists. Use <strong>Save listing</strong>, then check{" "}
+            <Link to="/listings">My listings</Link>.
+          </span>
+        </div>
+        <div className="rps-save-bar-actions">
+          <button type="button" className="button" disabled={saveBusy} onClick={saveListing}>
+            {saveBusy ? "Saving…" : "Save listing"}
+          </button>
+          <Link to="/listings" className="button button-secondary">
+            Back to My listings
+          </Link>
+        </div>
+      </div>
+
       <section className="rps-panel rps-import-panel" aria-label="Import from text">
         <h2 className="rps-section-title">Paste or upload text</h2>
         <p className="rps-help">
-          Paste a brochure, website copy, or bullet list. This screen uses deterministic pattern matching only—no agents, no autonomous tools. For PDFs, copy text out
-          manually for now; later we can add plain text extraction on the server and keep the same rule-based parser.
+          Paste a brochure, website copy, or bullet list; or paste a public program URL below and load text via the server (avoids browser CORS). Extraction uses
+          trafilatura + rules—heavy JavaScript sites may return incomplete text; copy-paste is still the fallback. PDFs: copy text out manually for now.
         </p>
+        <div className="rps-import-url-row">
+          <input
+            type="url"
+            className="rps-import-url-input"
+            placeholder="https://… (public program / graduate catalog page)"
+            value={importUrl}
+            onChange={(e) => setImportUrl(e.target.value)}
+            aria-label="Program page URL"
+          />
+          <button type="button" className="button button-secondary" disabled={importLoading} onClick={onFetchFromUrl}>
+            {importLoading ? "Loading…" : "Load page text"}
+          </button>
+        </div>
         <textarea
           className="rps-textarea rps-import-textarea"
           rows={5}
-          placeholder="Paste program description, deadlines, GPA minimums, English scores, fee amounts, or a URL…"
+          placeholder="Paste plain text from a brochure or site (copy/paste). Works best with GPA, TOEFL/IELTS, GRE, fees, deadlines, funding, contact email, or URLs…"
           value={pasteBox}
           onChange={(e) => setPasteBox(e.target.value)}
         />
@@ -148,13 +230,13 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
           <button type="button" className="button" onClick={applyParsedPaste}>
             Parse &amp; fill fields
           </button>
-          <label className="button button-secondary rps-file-label">
-            Upload .txt
-            <input type="file" accept=".txt,text/plain" className="rps-file-input-hidden" onChange={onImportFile} />
+          <label className="rps-file-native">
+            <span className="rps-file-native-label">Text file (.txt)</span>
+            <input type="file" accept=".txt,text/plain" onChange={onImportFile} />
           </label>
-          <label className="button button-secondary rps-file-label">
-            Choose PDF
-            <input type="file" accept=".pdf,application/pdf" className="rps-file-input-hidden" onChange={onImportFile} />
+          <label className="rps-file-native">
+            <span className="rps-file-native-label">PDF (opens alert — copy text from PDF)</span>
+            <input type="file" accept=".pdf,application/pdf" onChange={onImportFile} />
           </label>
         </div>
       </section>
@@ -165,7 +247,22 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
           <p className="rps-subtitle">
             {school} · {dept}
           </p>
-          <span className="rps-status-pill">{statusPill}</span>
+          <div className="rps-header-status-row">
+            <span className="rps-status-pill">{statusPill}</span>
+            <label className="rps-status-select-label">
+              <span className="rps-status-select-text">Listing status</span>
+              <select
+                className="rps-select"
+                value={form.listingStatus}
+                onChange={setField("listingStatus")}
+                aria-label="Listing status"
+              >
+                <option value="draft">Draft — not visible to applicants</option>
+                <option value="live">Live — accepting applications</option>
+                <option value="closed">Closed</option>
+              </select>
+            </label>
+          </div>
         </div>
       </header>
 
@@ -204,7 +301,9 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
             </div>
             <label className="rps-field rps-field--block">
               Program description
-              <textarea className="rps-textarea" rows={5} value={form.programDescription} onChange={setField("programDescription")} />
+              <div className="rps-textarea-wrap">
+                <textarea className="rps-textarea" rows={6} value={form.programDescription} onChange={setField("programDescription")} />
+              </div>
             </label>
             <label className="rps-field rps-field--block">
               Research areas / focus (tags)
@@ -262,21 +361,27 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
 
             <section className="rps-section rps-panel" id="rps-deadlines">
               <h2 className="rps-section-title">Application deadlines</h2>
-              <p className="rps-help">One line per round or free-form notes.</p>
-              <textarea className="rps-textarea" rows={5} value={form.deadlinesText} onChange={setField("deadlinesText")} />
+              <p className="rps-help">One line per round or free-form notes. Widen the box by dragging the corner.</p>
+              <div className="rps-textarea-wrap">
+                <textarea className="rps-textarea" rows={8} value={form.deadlinesText} onChange={setField("deadlinesText")} />
+              </div>
             </section>
           </div>
 
           <section ref={refDocuments} className="rps-section rps-panel" id="rps-documents">
             <h2 className="rps-section-title">Required documents</h2>
-            <p className="rps-help">Policy text shown to applicants; edit freely.</p>
-            <textarea className="rps-textarea" rows={12} value={form.documentsSectionText} onChange={setField("documentsSectionText")} />
+            <p className="rps-help">Policy text shown to applicants; edit freely. Paste full bullets here if auto-parse missed headings like “Program details”.</p>
+            <div className="rps-textarea-wrap">
+              <textarea className="rps-textarea" rows={14} value={form.documentsSectionText} onChange={setField("documentsSectionText")} />
+            </div>
           </section>
 
           <section ref={refQuestions} className="rps-section rps-panel" id="rps-questions">
             <h2 className="rps-section-title">Program-specific questions</h2>
             <p className="rps-help">Describe essay prompts and question types.</p>
-            <textarea className="rps-textarea" rows={12} value={form.questionsSectionText} onChange={setField("questionsSectionText")} />
+            <div className="rps-textarea-wrap">
+              <textarea className="rps-textarea" rows={14} value={form.questionsSectionText} onChange={setField("questionsSectionText")} />
+            </div>
           </section>
 
           <section ref={refReview} className="rps-section rps-panel" id="rps-review">

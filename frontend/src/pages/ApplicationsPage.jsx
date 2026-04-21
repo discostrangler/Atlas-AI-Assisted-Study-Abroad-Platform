@@ -300,6 +300,12 @@ export default function ApplicationsPage({
     return statusLabels[s] ?? (s || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   }
 
+  function formatDecisionOutcome(outcome) {
+    if (!outcome) return "";
+    const map = { admit: "Admitted", waitlist: "Waitlisted", reject: "Not admitted" };
+    return map[outcome] ?? outcome;
+  }
+
   function filterBySearch(items, getText) {
     if (!appSearch?.trim()) return items;
     const q = appSearch.toLowerCase().trim();
@@ -565,6 +571,11 @@ export default function ApplicationsPage({
                           <option value="decision">Decision</option>
                         </select>
                         <span className="pill pill-status" data-status={app.status}>{formatStatus(app.status)}</span>
+                        {app.decision_outcome ? (
+                          <span className="pill pill-status pill-outcome" data-outcome={app.decision_outcome}>
+                            {formatDecisionOutcome(app.decision_outcome)}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                     <div className="applications-card-actions">
@@ -702,6 +713,11 @@ export default function ApplicationsPage({
                             <span className="pill pill-status" data-status={app.status}>
                               {formatStatus(app.status)}
                             </span>
+                            {app.decision_outcome ? (
+                              <span className="pill pill-status pill-outcome" data-outcome={app.decision_outcome}>
+                                {formatDecisionOutcome(app.decision_outcome)}
+                              </span>
+                            ) : null}
                           </div>
                         </div>
                         <div className="applications-card-actions">
@@ -931,6 +947,15 @@ export default function ApplicationsPage({
                           <span className="pill pill-status" data-status={app.status} style={{ marginTop: "0.5rem", display: "inline-block" }}>
                             {formatStatus(app.status)}
                           </span>
+                          {app.decision_outcome ? (
+                            <span
+                              className="pill pill-status pill-outcome"
+                              data-outcome={app.decision_outcome}
+                              style={{ marginTop: "0.5rem", marginLeft: "0.5rem", display: "inline-block" }}
+                            >
+                              {formatDecisionOutcome(app.decision_outcome)}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="applications-card-actions">
                           <button type="button" className="button" onClick={() => goTab("documents", app.id)}>

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import PageHero from "../components/PageHero";
 import { RECRUITER_MOCK_LISTINGS } from "../data/recruiterMockListings";
+import { loadAllSavedListings, savedFormToTableRow } from "../utils/listingStorage";
 
 const STATUS_OPTIONS = ["all", "live", "draft", "closed"];
 
@@ -23,11 +24,22 @@ function deadlineUrgency(days) {
 }
 
 export default function RecruiterMyListingsPage() {
+  const location = useLocation();
   const [statusFilter, setStatusFilter] = useState("all");
   const [query, setQuery] = useState("");
 
+  const mergedRows = useMemo(() => {
+    const saved = loadAllSavedListings();
+    const savedRows = [...saved]
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .map((s) => savedFormToTableRow(s.form, s.id));
+    const savedIds = new Set(savedRows.map((r) => r.id));
+    const mock = RECRUITER_MOCK_LISTINGS.filter((m) => !savedIds.has(m.id));
+    return [...savedRows, ...mock];
+  }, [location.key]);
+
   const rows = useMemo(() => {
-    let list = RECRUITER_MOCK_LISTINGS;
+    let list = mergedRows;
     if (statusFilter !== "all") {
       list = list.filter((r) => r.status === statusFilter);
     }
@@ -41,14 +53,14 @@ export default function RecruiterMyListingsPage() {
       );
     }
     return list;
-  }, [statusFilter, query]);
+  }, [mergedRows, statusFilter, query]);
 
   return (
     <>
       <PageHero
         eyebrow="Recruiter"
         title="My listings"
-        summary="All programs you publish: status, visibility, application volume, and upcoming deadlines. Edit opens the listing form; duplicate and archive are stub actions until the API is connected."
+        summary="Saved listings (from “Save listing” on the editor) appear here together with demo rows; they are stored in this browser until the API is connected. Edit opens the listing form; duplicate and archive are stubs."
       />
 
       <div className="rml-toolbar">
@@ -109,7 +121,14 @@ export default function RecruiterMyListingsPage() {
                 <tr key={row.id}>
                   <td>
                     <div className="rml-program-cell">
-                      <span className="rml-program-name">{row.programName}</span>
+                      <div className="rml-program-name-row">
+                        <span className="rml-program-name">{row.programName}</span>
+                        {row._savedLocally ? (
+                          <span className="rml-badge rml-badge--local" title="Stored in this browser only">
+                            Local
+                          </span>
+                        ) : null}
+                      </div>
                       <span className="rml-program-id">{row.id}</span>
                     </div>
                   </td>
@@ -159,7 +178,7 @@ export default function RecruiterMyListingsPage() {
 
       <p className="rml-footnote">
         Supplemental PDFs and notes live under{" "}
-        <Link to="/application-details">Application details</Link>.
+        <Link to="/recruiter/postings">Application details</Link>.
       </p>
     </>
   );

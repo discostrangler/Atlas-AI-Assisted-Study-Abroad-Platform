@@ -78,6 +78,52 @@ function SessionScreen({ title, summary }) {
   );
 }
 
+/**
+ * Route lists are UX/navigation guards only. Real enforcement is on the API (e.g. recruiter endpoints use
+ * `require_role`); a crafted URL must not grant data access without a valid session and role.
+ */
+function blockedPathsForRole(role) {
+  if (role === "student") {
+    return [
+      "/university-profile",
+      "/programs",
+      "/change-history",
+      "/applicants",
+      "/users",
+      "/templates",
+      "/governance",
+      "/analytics",
+      "/listings",
+      "/inbox",
+      "/inbox/:applicationId",
+      "/settings",
+      "/recruiter/postings",
+    ];
+  }
+
+  if (role === "recruiter") {
+    return ["/discovery", "/shortlist", "/compare", "/applications", "/applications/:appId", "/timeline", "/documents", "/planning", "/profile", "/users", "/templates", "/governance", "/analytics"];
+  }
+
+  return [
+    "/discovery",
+    "/shortlist",
+    "/compare",
+    "/applications",
+    "/applications/:appId",
+    "/timeline",
+    "/documents",
+    "/planning",
+    "/profile",
+    "/university-profile",
+    "/programs",
+    "/change-history",
+    "/applicants",
+    "/listings",
+    "/inbox",
+    "/inbox/:applicationId",
+    "/settings",
+    "/recruiter/postings",
 function studentRoutes(currentUser, studentPrograms, shortlistedIds, comparedIds, onToggleShortlist, onToggleCompare) {
   const shortlistedPrograms = studentPrograms.filter((program) => shortlistedIds.includes(program.id));
   const comparedPrograms = shortlistedPrograms.filter((program) => comparedIds.includes(program.id));
@@ -159,7 +205,7 @@ function recruiterRoutes(currentUser, handleLogout, setTheme, setCurrentUser, th
     {
       path: "/inbox",
       label: "Applications",
-      element: <RecruiterInboxPage />,
+      element: <RecruiterInboxPage currentUser={currentUser} />,
     },
     {
       path: "/settings",
@@ -429,7 +475,7 @@ export default function App() {
         {currentUser.role === "recruiter" ? (
           <>
             <Route path="/programs" element={<Navigate to="/programs/new" replace />} />
-            <Route path="/application-details" element={<RecruiterApplicationDetailsPage currentUser={currentUser} />} />
+            <Route path="/recruiter/postings" element={<RecruiterApplicationDetailsPage currentUser={currentUser} />} />
             <Route path="/inbox/:applicationId" element={<RecruiterApplicantDetailPage />} />
           </>
         ) : null}

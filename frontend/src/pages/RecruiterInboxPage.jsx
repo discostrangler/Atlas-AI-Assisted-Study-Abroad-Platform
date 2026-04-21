@@ -1,16 +1,34 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import PageHero from "../components/PageHero";
 import {
+  DEGREE_BADGE_LABELS,
   INBOX_DEADLINE_COUNTDOWN,
-  INBOX_DEADLINE_LINE,
   INBOX_LISTING_TITLE,
   INBOX_METRICS_DEADLINE_HINT,
-  INBOX_ROUND_FILTERS,
   INBOX_SORT_OPTIONS,
-  KANBAN_COLUMNS,
+  INBOX_STATUS_LABELS,
+  INBOX_STATUS_ROW_FILTERS,
   RECRUITER_MOCK_INBOX,
 } from "../data/recruiterMockInbox";
+import { applyInboxFilters, getRoundOptionsForDegree, INBOX_DEGREE_FILTERS } from "../utils/inboxFilters";
+import {
+  RECRUITER_DEMO_ALERT_SUFFIX,
+  RECRUITER_INBOX_BULK_ACTIONS,
+  RECRUITER_INBOX_TOP_ACTIONS,
+} from "../data/recruiterApplicationActions";
+import { RECRUITER_EMAIL_TEMPLATE_NONE, RECRUITER_EMAIL_TEMPLATES } from "../data/recruiterEmailTemplates";
+import {
+  buildInboxCsv,
+  downloadUtf8Csv,
+  inboxExportFilename,
+  resolveInboxRowsForExport,
+} from "../utils/exportInboxCsv";
+import { openMailtoToApplicants } from "../utils/inboxEmailActions";
+import {
+  buildEmailTemplateVars,
+  fillBracketPlaceholders,
+} from "../utils/recruiterEmailTemplateFill";
 
 function lorTone(row) {
   if (row.lorReceived >= row.lorRequired) return "complete";
@@ -27,51 +45,43 @@ function sortRows(list, sortId) {
   return copy;
 }
 
-export default function RecruiterInboxPage() {
-  const [query, setQuery] = useState("");
+function scoreToneClass(score) {
+  if (score == null) return "";
+  if (score < 6) return "rin-score--low";
+  if (score >= 8) return "rin-score--high";
+  return "";
+}
+
+export default function RecruiterInboxPage({ currentUser }) {
+  const [degreeFilter, setDegreeFilter] = useState("all");
   const [roundFilter, setRoundFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [query, setQuery] = useState("");
   const [residencyFilter, setResidencyFilter] = useState("all");
   const [lorFilter, setLorFilter] = useState("all");
   const [sortId, setSortId] = useState("submitted_desc");
   const [selected, setSelected] = useState(() => new Set());
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [emailComposeRows, setEmailComposeRows] = useState(null);
+  const [emailTemplateId, setEmailTemplateId] = useState(RECRUITER_EMAIL_TEMPLATE_NONE);
+
+  useEffect(() => {
+    setRoundFilter("all");
+  }, [degreeFilter]);
+
+  const roundOptions = useMemo(() => getRoundOptionsForDegree(degreeFilter), [degreeFilter]);
 
   const filtered = useMemo(() => {
-    let list = RECRUITER_MOCK_INBOX;
-    if (roundFilter !== "all") {
-      list = list.filter((r) => r.roundKey === roundFilter);
-    }
-    if (residencyFilter === "intl") list = list.filter((r) => r.residency === "intl");
-    if (residencyFilter === "domestic") list = list.filter((r) => r.residency === "domestic");
-    if (lorFilter === "complete") {
-      list = list.filter((r) => r.lorReceived >= r.lorRequired);
-    }
-    if (lorFilter === "incomplete") {
-      list = list.filter((r) => r.lorReceived < r.lorRequired);
-    }
-    if (query.trim()) {
-      const q = query.trim().toLowerCase();
-      list = list.filter(
-        (r) =>
-          r.name.toLowerCase().includes(q) ||
-          r.country.toLowerCase().includes(q) ||
-          r.priorSchool.toLowerCase().includes(q) ||
-          r.id.toLowerCase().includes(q),
-      );
-    }
+    const list = applyInboxFilters(RECRUITER_MOCK_INBOX, {
+      degreeFilter,
+      roundFilter,
+      statusFilter,
+      residencyFilter,
+      lorFilter,
+      query,
+    });
     return sortRows(list, sortId);
-  }, [roundFilter, residencyFilter, lorFilter, query, sortId]);
-
-  const columns = useMemo(() => {
-    const map = new Map(KANBAN_COLUMNS.map((c) => [c.statusKey, []]));
-    for (const row of filtered) {
-      const bucket = map.get(row.status);
-      if (bucket) bucket.push(row);
-    }
-    return KANBAN_COLUMNS.map((col) => ({
-      ...col,
-      rows: map.get(col.statusKey) || [],
-    }));
-  }, [filtered]);
+  }, [degreeFilter, roundFilter, statusFilter, residencyFilter, lorFilter, query, sortId]);
 
   const metrics = useMemo(() => {
     const awaiting = filtered.filter((r) => r.status === "under_review").length;
@@ -89,6 +99,42 @@ export default function RecruiterInboxPage() {
       { label: "Days to R2 deadline", value: INBOX_DEADLINE_COUNTDOWN, hint: INBOX_METRICS_DEADLINE_HINT },
     ];
   }, [filtered]);
+
+  const emailPreview = useMemo(() => {
+    if (!emailComposeRows?.length) {
+      return { subject: "", body: "" };
+    }
+    const vars = buildEmailTemplateVars(emailComposeRows, INBOX_LISTING_TITLE, currentUser ?? null);
+    if (emailTemplateId === RECRUITER_EMAIL_TEMPLATE_NONE) {
+      return {
+        subject: `Regarding your application — ${INBOX_LISTING_TITLE}`,
+        body: `Dear applicant,\n\n\n\n— ${INBOX_LISTING_TITLE}`,
+      };
+    }
+    const tpl = RECRUITER_EMAIL_TEMPLATES.find((t) => t.id === emailTemplateId);
+    if (!tpl) {
+      return {
+        subject: `Regarding your application — ${INBOX_LISTING_TITLE}`,
+        body: `Dear applicant,\n\n\n\n— ${INBOX_LISTING_TITLE}`,
+      };
+    }
+    return {
+      subject: fillBracketPlaceholders(tpl.subject, vars),
+      body: fillBracketPlaceholders(tpl.body, vars),
+    };
+  }, [emailComposeRows, emailTemplateId, currentUser]);
+
+  useEffect(() => {
+    if (!emailModalOpen) return;
+    function onKeyDown(e) {
+      if (e.key === "Escape") {
+        setEmailModalOpen(false);
+        setEmailComposeRows(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [emailModalOpen]);
 
   const allVisibleIds = filtered.map((r) => r.id);
   const allSelected = allVisibleIds.length > 0 && allVisibleIds.every((id) => selected.has(id));
@@ -110,28 +156,103 @@ export default function RecruiterInboxPage() {
   function bulkMessage(action) {
     const n = selected.size;
     window.alert(
-      n === 0 ? "Select at least one application." : `${action}: ${n} selected (API not wired).`,
+      n === 0
+        ? "Select at least one application."
+        : `${action}: ${n} selected — ${RECRUITER_DEMO_ALERT_SUFFIX}.`,
     );
+  }
+
+  function handleInboxTopAction(actionId) {
+    switch (actionId) {
+      case "export_csv":
+        exportInboxCsvDownload();
+        break;
+      case "email_selected":
+        openEmailComposeModal();
+        break;
+      case "assign_reviewers":
+        bulkMessage("Assign reviewers");
+        break;
+      default:
+        break;
+    }
+  }
+
+  function handleInboxBulkAction(actionId) {
+    if (actionId === "clear_selection") {
+      setSelected(new Set());
+      return;
+    }
+    const def = RECRUITER_INBOX_BULK_ACTIONS.find((a) => a.id === actionId);
+    const label = def?.label ?? actionId;
+    switch (actionId) {
+      case "move_stage":
+      case "assign_reviewers":
+        bulkMessage(label);
+        break;
+      case "send_email":
+        openEmailComposeModal();
+        break;
+      case "export":
+        exportInboxCsvDownload();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function exportInboxCsvDownload() {
+    const rows = resolveInboxRowsForExport(filtered, selected, RECRUITER_MOCK_INBOX);
+    if (rows.length === 0) {
+      window.alert("No applications to export.");
+      return;
+    }
+    const csv = buildInboxCsv(rows);
+    downloadUtf8Csv(inboxExportFilename(), csv);
+  }
+
+  function openEmailComposeModal() {
+    if (selected.size === 0) {
+      window.alert("Select at least one application.");
+      return;
+    }
+    const rows = resolveInboxRowsForExport(filtered, selected, RECRUITER_MOCK_INBOX);
+    setEmailComposeRows(rows);
+    setEmailTemplateId(RECRUITER_EMAIL_TEMPLATE_NONE);
+    setEmailModalOpen(true);
+  }
+
+  function closeEmailComposeModal() {
+    setEmailModalOpen(false);
+    setEmailComposeRows(null);
+  }
+
+  function confirmSendEmailFromModal() {
+    if (!emailComposeRows?.length) return;
+    openMailtoToApplicants(emailComposeRows, {
+      listingTitle: INBOX_LISTING_TITLE,
+      subject: emailPreview.subject,
+      body: emailPreview.body,
+    });
+    closeEmailComposeModal();
   }
 
   return (
     <>
-      <PageHero
-        eyebrow="Recruiter"
-        title={`Applications — ${INBOX_LISTING_TITLE}`}
-        summary={INBOX_DEADLINE_LINE}
-      />
+      <PageHero eyebrow="Recruiter" title="Applications" summary="All programs · All rounds" />
 
       <div className="rin-page-actions">
-        <button type="button" className="button button-secondary" onClick={() => bulkMessage("Export CSV")}>
-          Export CSV
-        </button>
-        <button type="button" className="button button-secondary" onClick={() => bulkMessage("Email selected")}>
-          Email selected
-        </button>
-        <button type="button" className="button" onClick={() => bulkMessage("Assign reviewers")}>
-          Assign reviewers
-        </button>
+        {RECRUITER_INBOX_TOP_ACTIONS.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            className={a.buttonClassName}
+            disabled={a.disabledWhenNoSelection && selected.size === 0}
+            onClick={() => handleInboxTopAction(a.id)}
+          >
+            {a.label}
+          </button>
+        ))}
       </div>
 
       <div className="rin-metric-grid" aria-label="Pipeline metrics">
@@ -144,80 +265,114 @@ export default function RecruiterInboxPage() {
         ))}
       </div>
 
-      <div className="rin-toolbar rin-toolbar--kanban">
-        <label className="rin-search rin-search--wide">
-          <input
-            type="search"
-            className="rin-search-input"
-            aria-label="Search by name, country, or prior institution"
-            placeholder="Search name, country, prior school…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-
-        <div className="rin-filter-groups">
-          <div className="rin-pill-row" role="group" aria-label="Round">
-            {INBOX_ROUND_FILTERS.map((o) => (
-              <button
-                key={o.id}
-                type="button"
-                className={`rin-pill ${roundFilter === o.id ? "rin-pill--active" : ""}`}
-                onClick={() => setRoundFilter(o.id)}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-          <div className="rin-pill-row" role="group" aria-label="Residency">
+      <div className="rin-toolbar rin-toolbar--stack">
+        <div className="rin-pill-row" role="group" aria-label="Degree type">
+          {INBOX_DEGREE_FILTERS.map((o) => (
             <button
+              key={o.id}
               type="button"
-              className={`rin-pill ${residencyFilter === "all" ? "rin-pill--active" : ""}`}
-              onClick={() => setResidencyFilter("all")}
+              className={`rin-pill ${degreeFilter === o.id ? "rin-pill--active" : ""}`}
+              onClick={() => setDegreeFilter(o.id)}
             >
-              All applicants
+              {o.label}
             </button>
-            <button
-              type="button"
-              className={`rin-pill ${residencyFilter === "intl" ? "rin-pill--active" : ""}`}
-              onClick={() => setResidencyFilter("intl")}
-            >
-              International
-            </button>
-            <button
-              type="button"
-              className={`rin-pill ${residencyFilter === "domestic" ? "rin-pill--active" : ""}`}
-              onClick={() => setResidencyFilter("domestic")}
-            >
-              Domestic
-            </button>
-          </div>
+          ))}
         </div>
 
-        <div className="rin-filters rin-filters--row">
-          <label className="rin-filter-field">
-            <span className="rin-filter-label">LOR</span>
-            <select
-              className="rin-select"
-              value={lorFilter}
-              onChange={(e) => setLorFilter(e.target.value)}
-              aria-label="Filter by LOR completeness"
-            >
-              <option value="all">All</option>
-              <option value="complete">Complete</option>
-              <option value="incomplete">Incomplete</option>
-            </select>
-          </label>
-          <label className="rin-filter-field">
-            <span className="rin-filter-label">Sort</span>
-            <select className="rin-select" value={sortId} onChange={(e) => setSortId(e.target.value)} aria-label="Sort">
-              {INBOX_SORT_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id}>
+        {degreeFilter !== "phd" ? (
+          <div className="rin-round-row">
+            <div className="rin-pill-row" role="group" aria-label="Round">
+              {roundOptions.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  className={`rin-pill ${roundFilter === o.id ? "rin-pill--active" : ""}`}
+                  onClick={() => setRoundFilter(o.id)}
+                >
                   {o.label}
-                </option>
+                </button>
               ))}
-            </select>
+            </div>
+            {degreeFilter === "all" ? (
+              <p className="rin-round-caption">Showing broad groupings across degree types.</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="rin-pill-row" role="group" aria-label="Application status">
+          {INBOX_STATUS_ROW_FILTERS.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              className={`rin-pill ${statusFilter === o.id ? "rin-pill--active" : ""}`}
+              onClick={() => setStatusFilter(o.id)}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="rin-pill-row" role="group" aria-label="Residency">
+          <button
+            type="button"
+            className={`rin-pill ${residencyFilter === "all" ? "rin-pill--active" : ""}`}
+            onClick={() => setResidencyFilter("all")}
+          >
+            All applicants
+          </button>
+          <button
+            type="button"
+            className={`rin-pill ${residencyFilter === "intl" ? "rin-pill--active" : ""}`}
+            onClick={() => setResidencyFilter("intl")}
+          >
+            International
+          </button>
+          <button
+            type="button"
+            className={`rin-pill ${residencyFilter === "domestic" ? "rin-pill--active" : ""}`}
+            onClick={() => setResidencyFilter("domestic")}
+          >
+            Domestic
+          </button>
+        </div>
+
+        <div className="rin-toolbar rin-toolbar--kanban">
+          <label className="rin-search rin-search--wide">
+            <input
+              type="search"
+              className="rin-search-input"
+              aria-label="Search by name, country, or prior institution"
+              placeholder="Search name, ID, school…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
           </label>
+
+          <div className="rin-filters rin-filters--row">
+            <label className="rin-filter-field">
+              <span className="rin-filter-label">LOR</span>
+              <select
+                className="rin-select"
+                value={lorFilter}
+                onChange={(e) => setLorFilter(e.target.value)}
+                aria-label="Filter by LOR completeness"
+              >
+                <option value="all">All</option>
+                <option value="complete">Complete</option>
+                <option value="incomplete">Incomplete</option>
+              </select>
+            </label>
+            <label className="rin-filter-field">
+              <span className="rin-filter-label">Sort</span>
+              <select className="rin-select" value={sortId} onChange={(e) => setSortId(e.target.value)} aria-label="Sort">
+                {INBOX_SORT_OPTIONS.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
       </div>
 
@@ -225,109 +380,191 @@ export default function RecruiterInboxPage() {
         <div className="rin-bulk-bar" role="region" aria-label="Bulk actions">
           <span className="rin-bulk-count">{selected.size} selected</span>
           <div className="rin-bulk-actions">
-            <button type="button" className="button button-secondary" onClick={() => bulkMessage("Move stage")}>
-              Move stage
-            </button>
-            <button type="button" className="button button-secondary" onClick={() => bulkMessage("Assign reviewers")}>
-              Assign reviewers
-            </button>
-            <button type="button" className="button button-secondary" onClick={() => bulkMessage("Send email")}>
-              Send email
-            </button>
-            <button type="button" className="button button-secondary" onClick={() => bulkMessage("Export")}>
-              Export
-            </button>
-            <button type="button" className="button-link" onClick={() => setSelected(new Set())}>
-              Clear selection
-            </button>
+            {RECRUITER_INBOX_BULK_ACTIONS.map((a) =>
+              a.variant === "link" ? (
+                <button key={a.id} type="button" className="button-link" onClick={() => handleInboxBulkAction(a.id)}>
+                  {a.label}
+                </button>
+              ) : (
+                <button
+                  key={a.id}
+                  type="button"
+                  className={a.buttonClassName}
+                  onClick={() => handleInboxBulkAction(a.id)}
+                >
+                  {a.label}
+                </button>
+              ),
+            )}
           </div>
         </div>
       )}
 
-      <div className="rin-kanban-head">
-        <label className="rin-kanban-select-all">
-          <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all visible cards" />
-          <span>Select all in view</span>
-        </label>
-      </div>
-
-      <div className="rin-kanban" role="region" aria-label="Application pipeline">
-        {columns.map((col) => (
-          <section key={col.statusKey} className="rin-kan-col">
-            <header className="rin-kan-col-head">
-              <h2 className="rin-kan-col-title">{col.title}</h2>
-              <span className="rin-kan-col-count">{col.rows.length}</span>
-              <p className="rin-kan-col-sub">{col.subtitle}</p>
-            </header>
-            <div className="rin-kan-col-body">
-              {col.rows.length === 0 ? (
-                <p className="rin-kan-empty">No applications</p>
-              ) : (
-                col.rows.map((row) => (
-                  <article
-                    key={row.id}
-                    className={`rin-kan-card ${row.status === "reject" ? "rin-kan-card--dimmed" : ""} ${
-                      selected.has(row.id) ? "rin-kan-card--selected" : ""
-                    }`}
-                  >
-                    <div className="rin-kan-card-top">
-                      <input
-                        type="checkbox"
-                        checked={selected.has(row.id)}
-                        onChange={() => toggleOne(row.id)}
-                        aria-label={`Select ${row.name}`}
-                      />
-                      <div className="rin-kan-card-headlines">
-                        <Link to={`/inbox/${row.id}`} className="rin-kan-name">
-                          {row.name}
-                        </Link>
-                        <span className="rin-kan-id">{row.id}</span>
-                      </div>
+      <div className="rin-table-wrap" role="region" aria-label="Applications list">
+        <table className="rin-table rin-table-application">
+          <thead>
+            <tr>
+              <th scope="col" className="rin-table-check">
+                <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all visible" />
+              </th>
+              <th scope="col">Applicant</th>
+              <th scope="col">Degree</th>
+              <th scope="col">School</th>
+              <th scope="col">GPA</th>
+              <th scope="col">Score</th>
+              <th scope="col">Round</th>
+              <th scope="col">Type</th>
+              <th scope="col">LOR</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.length === 0 ? (
+              <tr>
+                <td colSpan={10} className="rin-table-empty">
+                  No applications match your filters.
+                </td>
+              </tr>
+            ) : (
+              filtered.map((row) => (
+                <tr key={row.id} className={selected.has(row.id) ? "rin-table-row--selected" : undefined}>
+                  <td className="rin-table-check">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(row.id)}
+                      onChange={() => toggleOne(row.id)}
+                      aria-label={`Select ${row.name}`}
+                    />
+                  </td>
+                  <td>
+                    <div className="rin-app-cell">
+                      <Link to={`/inbox/${row.id}`} className="rin-app-name">
+                        {row.name}
+                      </Link>
+                      <span className="rin-app-id">{row.id}</span>
                     </div>
-                    <p className="rin-kan-school">{row.priorSchool}</p>
-                    <div className="rin-kan-meta-line">
-                      <span>GPA {row.gpa}</span>
-                      <span>{row.country}</span>
-                    </div>
-                    <div className="rin-kan-tags">
-                      <span className="rin-kan-tag">{row.roundLabel}</span>
-                      <span className={`rin-kan-tag rin-kan-tag--${row.residency}`}>
-                        {row.residency === "intl" ? "Intl" : "Domestic"}
-                      </span>
-                    </div>
-                    <div className={`rin-kan-lor rin-kan-lor--${lorTone(row)}`}>
-                      LOR {row.lorReceived}/{row.lorRequired}
-                    </div>
-                    {row.status === "under_review" && row.reviewerLine ? (
-                      <p className="rin-kan-meta">{row.reviewerLine}</p>
-                    ) : null}
-                    {row.status === "offer" && row.offerLine ? <p className="rin-kan-meta rin-kan-meta--offer">{row.offerLine}</p> : null}
-                    {row.status === "waitlist" && row.waitlistRank != null ? (
-                      <p className="rin-kan-meta">Position #{row.waitlistRank}</p>
-                    ) : null}
-                    <div className="rin-kan-scorebar" aria-label="Weighted rubric total">
-                      <div
-                        className="rin-kan-scorebar-fill"
-                        style={{
-                          width: `${row.rubricScore != null ? Math.min(100, (row.rubricScore / 10) * 100) : 0}%`,
-                        }}
-                      />
-                    </div>
-                    <p className="rin-kan-score-label">
-                      {row.rubricScore != null ? `Score ${row.rubricScore.toFixed(1)} / 10` : "Not scored yet"}
-                    </p>
-                  </article>
-                ))
-              )}
-            </div>
-          </section>
-        ))}
+                  </td>
+                  <td>
+                    <span className={`rin-deg-badge rin-deg-badge--${row.degree}`}>{DEGREE_BADGE_LABELS[row.degree]}</span>
+                  </td>
+                  <td>{row.priorSchool}</td>
+                  <td>{row.gpa}</td>
+                  <td className={`rin-score-cell ${scoreToneClass(row.rubricScore)}`}>
+                    {row.rubricScore != null ? row.rubricScore.toFixed(1) : "—"}
+                  </td>
+                  <td>
+                    {row.degree === "phd" ? (
+                      <span className="rin-round-dash">—</span>
+                    ) : (
+                      <span className={`rin-round-badge rin-round-badge--${row.roundBadgeVariant}`}>{row.roundLabel}</span>
+                    )}
+                  </td>
+                  <td>
+                    <span className={`rin-type-badge rin-type-badge--${row.residency}`}>
+                      {row.residency === "intl" ? "Intl" : "Dom"}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={`rin-table-lor rin-table-lor--${lorTone(row)}`}>
+                      {row.lorReceived}/{row.lorRequired}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={`rin-status-badge rin-status-badge--${row.status}`}>
+                      {INBOX_STATUS_LABELS[row.status] ?? row.status}
+                    </span>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
       </div>
 
       <p className="rin-footnote">
-        Kanban columns match pipeline stage. Showing {filtered.length} of {RECRUITER_MOCK_INBOX.length} demo applications; API
-        not connected.
+        Showing {filtered.length} of {RECRUITER_MOCK_INBOX.length} demo applications. Degree and round use two-layer filters;
+        PhD rows have no round. API not connected. Export CSV uses the current filters; email opens a compose window then your
+        mail app (BCC, demo addresses).
       </p>
+
+      {emailModalOpen && emailComposeRows && (
+        <div
+          className="rin-modal-overlay"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeEmailComposeModal();
+          }}
+        >
+          <div
+            className="rin-modal-panel confirm-modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rin-email-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="rin-email-modal-title" className="rin-modal-title">
+              Send email
+            </h2>
+            <p className="rin-modal-sub">
+              {emailComposeRows.length} recipient(s) will be added in <strong>BCC</strong> (demo addresses). Choose a
+              template, review the preview, then open your mail app.
+            </p>
+
+            <div className="rin-email-modal-fields">
+              <label className="rin-email-modal-field">
+                <span>Template</span>
+                <select
+                  value={emailTemplateId}
+                  onChange={(e) => setEmailTemplateId(e.target.value)}
+                  aria-label="Email template"
+                >
+                  <option value={RECRUITER_EMAIL_TEMPLATE_NONE}>Default (short message)</option>
+                  {RECRUITER_EMAIL_TEMPLATES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <p className="rin-email-modal-hint">
+              Placeholders are filled from this listing and your profile. Multiple recipients use “applicant” in the
+              greeting; use mail merge for per-name personalization.
+            </p>
+
+            <label className="rin-modal-preview-label" htmlFor="rin-email-subject-preview">
+              Subject
+            </label>
+            <input
+              id="rin-email-subject-preview"
+              className="rin-modal-subject-input"
+              readOnly
+              value={emailPreview.subject}
+            />
+
+            <label className="rin-modal-preview-label" htmlFor="rin-email-body-preview">
+              Body preview
+            </label>
+            <textarea
+              id="rin-email-body-preview"
+              className="rin-modal-body-preview"
+              readOnly
+              rows={14}
+              value={emailPreview.body}
+            />
+
+            <div className="rin-modal-actions">
+              <button type="button" className="button button-secondary" onClick={closeEmailComposeModal}>
+                Cancel
+              </button>
+              <button type="button" className="button" onClick={confirmSendEmailFromModal}>
+                Open in mail app
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

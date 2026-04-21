@@ -168,7 +168,7 @@ flowchart LR
 
 以**已实现的创建一条 supplemental posting** 为例：
 
-1. 前端提交表单 → `POST /api/recruiter/application-details`（multipart）。
+1. 前端提交表单 → `POST /api/recruiter/postings`（multipart）。
 2. **Middleware**：`require_role(RECRUITER)` → 未登录 401，非 recruiter 403。
 3. **Listing 类业务在此处的对应**：`create_application_detail` 校验 `title`、写 `RecruiterApplicationDetail`、可选附件进存储。
 4. 返回 `201` + JSON → 前端 `load()` 刷新列表。

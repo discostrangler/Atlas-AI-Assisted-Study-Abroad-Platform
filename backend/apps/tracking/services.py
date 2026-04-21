@@ -14,6 +14,7 @@ from .models import (
     Application,
     ApplicationDocument,
     ApplicationStatus,
+    DecisionOutcome,
     Document,
     DocumentVersion,
     Milestone,
@@ -176,6 +177,19 @@ def update_application_status(user, application_id: int, status: str):
         return None
     application.status = status
     application.save(update_fields=["status", "updated_at"])
+    return application
+
+
+def set_application_recruiter_decision(application_id: int, decision: str) -> Application | None:
+    """Recruiter-only: set final outcome and move application into decision status."""
+    if decision not in DecisionOutcome.values:
+        raise ValueError(f"Invalid decision: {decision}")
+    application = Application.objects.filter(id=application_id).first()
+    if not application:
+        return None
+    application.status = ApplicationStatus.DECISION
+    application.decision_outcome = decision
+    application.save(update_fields=["status", "decision_outcome", "updated_at"])
     return application
 
 
