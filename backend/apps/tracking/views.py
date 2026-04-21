@@ -133,6 +133,7 @@ def _serialize_program(program: Program) -> dict:
         "eligible": program.eligible,
         "created_by_user_id": program.created_by_id,
         "is_active": program.is_active,
+        "listing_details": program.listing_details or {},
 }
 
 
@@ -213,6 +214,12 @@ def _normalize_program_payload(body: dict, partial: bool = False) -> tuple[dict 
         for key in ("scholarship", "internship", "eligible", "is_active"):
             if key in body:
                 payload[key] = bool(body.get(key))
+
+        if "listing_details" in body:
+            details = body.get("listing_details") or {}
+            if not isinstance(details, dict):
+                raise ValueError("listing_details must be a JSON object")
+            payload["listing_details"] = details
 
         if "english_requirement" in payload and payload["english_requirement"]:
             if payload["english_requirement"] not in ENGLISH_REQUIREMENTS:
@@ -657,6 +664,7 @@ def api_programs(request):
         min_gpa=normalized.get("min_gpa", 0),
         english_requirement=normalized.get("english_requirement", ""),
         eligible=normalized.get("eligible", True),
+        listing_details=normalized.get("listing_details", {}),
     )
     return JsonResponse(_serialize_program(program), status=201)
 
@@ -707,6 +715,7 @@ def api_program_detail(request, program_id: int):
             english_requirement=normalized.get("english_requirement"),
             eligible=normalized.get("eligible") if "eligible" in normalized else None,
             is_active=normalized.get("is_active") if "is_active" in normalized else None,
+            listing_details=normalized.get("listing_details") if "listing_details" in normalized else None,
         )
         return JsonResponse(_serialize_program(updated), status=200)
 

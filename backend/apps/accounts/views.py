@@ -34,12 +34,32 @@ ALLOWED_TARGET_DEGREES = {
     "Other",
 }
 PHOTO_MAX_BYTES = 5 * 1024 * 1024
+MIN_PASSWORD_LEN = 8
 
 
 def _json_body(request) -> dict:
     if not request.body:
         return {}
     return json.loads(request.body.decode("utf-8"))
+
+
+def _extract_password(body: dict):
+    """Pull & validate ``password`` from a JSON body.
+
+    Returns ``(password, None)`` on success, or ``("", JsonResponse(...))``
+    describing the first validation failure so callers can ``return err``.
+    """
+    raw = body.get("password")
+    if raw is None or raw == "":
+        return "", JsonResponse({"detail": "Password is required"}, status=400)
+    if not isinstance(raw, str):
+        return "", JsonResponse({"detail": "Password must be a string"}, status=400)
+    if len(raw) < MIN_PASSWORD_LEN:
+        return "", JsonResponse(
+            {"detail": f"Password must be at least {MIN_PASSWORD_LEN} characters"},
+            status=400,
+        )
+    return raw, None
 
 
 def _normalize_email(raw: str | None) -> str:
@@ -80,6 +100,9 @@ def _serialize_user(user: User, account: AccountProfile) -> dict:
             "job_title": account.recruiter_profile.job_title,
             "department": account.recruiter_profile.department,
             "work_email": account.recruiter_profile.work_email,
+            "public_tagline": account.recruiter_profile.public_tagline,
+            "primary_accent": account.recruiter_profile.primary_accent,
+            "logo_path": account.recruiter_profile.logo_path,
         }
     else:
         payload["profile"] = {}
@@ -186,6 +209,10 @@ def api_student_onboarding(request):
     if payload_error:
         return payload_error
 
+    password, password_error = _extract_password(body)
+    if password_error:
+        return password_error
+
     email = _normalize_email(body.get("email"))
     if User.objects.filter(email=email).exists():
         return JsonResponse({"detail": "Email already exists"}, status=409)
@@ -201,6 +228,8 @@ def api_student_onboarding(request):
                 first_name=first_name,
                 last_name=last_name,
             )
+            user.set_password(password)
+            user.save(update_fields=["password"])
             account = AccountProfile.objects.create(
                 user=user,
                 role=UserRole.STUDENT,
@@ -235,6 +264,10 @@ def api_recruiter_onboarding(request):
     if payload_error:
         return payload_error
 
+    password, password_error = _extract_password(body)
+    if password_error:
+        return password_error
+
     email = _normalize_email(body.get("email"))
     if User.objects.filter(email=email).exists():
         return JsonResponse({"detail": "Email already exists"}, status=409)
@@ -249,6 +282,8 @@ def api_recruiter_onboarding(request):
                 first_name=first_name,
                 last_name=last_name,
             )
+            user.set_password(password)
+            user.save(update_fields=["password"])
             account = AccountProfile.objects.create(
                 user=user,
                 role=UserRole.RECRUITER,
@@ -283,6 +318,10 @@ def api_admin_onboarding(request):
     if payload_error:
         return payload_error
 
+    password, password_error = _extract_password(body)
+    if password_error:
+        return password_error
+
     email = _normalize_email(body.get("email"))
     if User.objects.filter(email=email).exists():
         return JsonResponse({"detail": "Email already exists"}, status=409)
@@ -297,6 +336,8 @@ def api_admin_onboarding(request):
                 first_name=first_name,
                 last_name=last_name,
             )
+            user.set_password(password)
+            user.save(update_fields=["password"])
             account = AccountProfile.objects.create(
                 user=user,
                 role=UserRole.ADMIN,
@@ -507,12 +548,28 @@ def api_profile_photo(request, user_id: int):
 
 @csrf_exempt
 def api_login(request):
+    """Authenticate an existing account.
+
+    Required body fields:
+        - ``password`` (always)
+        - ``email`` OR ``user_id`` (one of the two)
+
+    Passwords are checked with Django's hashed-password machinery. Legacy
+    accounts that pre-date the password rollout (including the bootstrap
+    admin and any rows seeded directly in Supabase) have no usable password
+    on record; for those rows the first successful login *claims* the
+    supplied password and persists it. Subsequent logins must match.
+    """
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
 
     _ensure_bootstrap_admin()
 
     body = _json_body(request)
+    password, password_error = _extract_password(body)
+    if password_error:
+        return password_error
+
     email = _normalize_email(body.get("email"))
     raw_user_id = body.get("user_id")
 
@@ -532,8 +589,25 @@ def api_login(request):
     if not account.user.is_active:
         return JsonResponse({"detail": "Account is deactivated"}, status=403)
 
-    _set_session_user(request, account.user_id)
-    return JsonResponse({"logged_in": True, "user_id": account.user_id})
+    user = account.user
+    password_claimed = False
+    if not user.has_usable_password():
+        # First-time claim: legacy row (no password was ever set). Persist the
+        # supplied password now so every future login has to match it.
+        user.set_password(password)
+        user.save(update_fields=["password"])
+        password_claimed = True
+    elif not user.check_password(password):
+        return JsonResponse({"detail": "Incorrect password"}, status=401)
+
+    _set_session_user(request, user.id)
+    return JsonResponse(
+        {
+            "logged_in": True,
+            "user_id": user.id,
+            "password_set": password_claimed,
+        }
+    )
 
 
 @csrf_exempt

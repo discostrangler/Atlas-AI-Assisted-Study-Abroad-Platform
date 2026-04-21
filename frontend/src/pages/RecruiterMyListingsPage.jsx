@@ -1,8 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { deactivateProgram, getPrograms } from "../api/trackingApi";
 import PageHero from "../components/PageHero";
-import { RECRUITER_MOCK_LISTINGS } from "../data/recruiterMockListings";
-import { loadAllSavedListings, savedFormToTableRow } from "../utils/listingStorage";
 
 const STATUS_OPTIONS = ["all", "live", "draft", "closed"];
 
@@ -16,30 +15,85 @@ function visibilityLabel(v) {
   return v === "invite_only" ? "Invite-only" : "Public";
 }
 
-function deadlineUrgency(days) {
-  if (days == null) return "";
-  if (days <= 14) return "rml-deadline--soon";
-  if (days <= 30) return "rml-deadline--mid";
-  return "";
+/**
+ * Map a backend Program row → My listings table row. All data comes from
+ * Supabase; there is no localStorage draft store or mock fallback anymore.
+ */
+function backendProgramToRow(program) {
+  const details = program.listing_details || {};
+  const listingStatus = (details.listingStatus || "").toLowerCase();
+  // Prefer the editor-set status, then fall back to the scalar `is_active`.
+  let status;
+  if (listingStatus === "live" || listingStatus === "draft" || listingStatus === "closed") {
+    status = listingStatus;
+  } else {
+    status = program.is_active ? "live" : "closed";
+  }
+  const visibilityFreeText = (details.visibilityLabel || "").toLowerCase();
+  const visibility = visibilityFreeText.includes("invite") ? "invite_only" : "public";
+  const firstDeadlineLine = String(details.deadlinesText || "")
+    .split("\n")
+    .map((l) => l.trim())
+    .find(Boolean);
+  return {
+    id: String(program.id),
+    programName: program.name || "Untitled program",
+    degree: program.degree_level || "—",
+    intakeTerm: program.intake_term || "—",
+    visibility,
+    status,
+    applicationsCount: 0,
+    nextDeadlineLabel:
+      program.deadline || (firstDeadlineLine
+        ? firstDeadlineLine.length > 40
+          ? `${firstDeadlineLine.slice(0, 37)}…`
+          : firstDeadlineLine
+        : "—"),
+    daysUntilDeadline: null,
+    _backendProgramId: program.id,
+    _isActive: program.is_active,
+  };
 }
 
-export default function RecruiterMyListingsPage() {
+export default function RecruiterMyListingsPage({ currentUser }) {
   const location = useLocation();
   const [statusFilter, setStatusFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const [backendRows, setBackendRows] = useState([]);
+  const [backendState, setBackendState] = useState("idle");
+  const [backendError, setBackendError] = useState("");
+  const [refreshToken, setRefreshToken] = useState(0);
 
-  const mergedRows = useMemo(() => {
-    const saved = loadAllSavedListings();
-    const savedRows = [...saved]
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-      .map((s) => savedFormToTableRow(s.form, s.id));
-    const savedIds = new Set(savedRows.map((r) => r.id));
-    const mock = RECRUITER_MOCK_LISTINGS.filter((m) => !savedIds.has(m.id));
-    return [...savedRows, ...mock];
-  }, [location.key]);
+  useEffect(() => {
+    let active = true;
+    async function refresh() {
+      setBackendState("loading");
+      setBackendError("");
+      try {
+        const data = await getPrograms();
+        if (!active) return;
+        const isAdmin = currentUser?.role === "ADMIN" || currentUser?.is_superuser;
+        const mine = (data.programs || []).filter((p) => {
+          if (isAdmin) return true;
+          if (p.created_by_user_id == null) return false;
+          return p.created_by_user_id === currentUser?.id;
+        });
+        setBackendRows(mine.map(backendProgramToRow));
+        setBackendState("ready");
+      } catch (err) {
+        if (!active) return;
+        setBackendError(err?.message || "Failed to load programs");
+        setBackendState("error");
+      }
+    }
+    refresh();
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, location.key, refreshToken]);
 
   const rows = useMemo(() => {
-    let list = mergedRows;
+    let list = backendRows;
     if (statusFilter !== "all") {
       list = list.filter((r) => r.status === statusFilter);
     }
@@ -49,19 +103,41 @@ export default function RecruiterMyListingsPage() {
         (r) =>
           r.programName.toLowerCase().includes(q) ||
           r.degree.toLowerCase().includes(q) ||
-          r.intakeTerm.toLowerCase().includes(q)
+          r.intakeTerm.toLowerCase().includes(q),
       );
     }
     return list;
-  }, [mergedRows, statusFilter, query]);
+  }, [backendRows, statusFilter, query]);
+
+  async function onArchive(row) {
+    const ok = window.confirm(
+      `Archive "${row.programName}"? Applicants will no longer see it; existing applications are preserved.`,
+    );
+    if (!ok) return;
+    try {
+      await deactivateProgram(row._backendProgramId);
+      setRefreshToken((v) => v + 1);
+    } catch (e) {
+      window.alert(e?.message || "Archive failed.");
+    }
+  }
 
   return (
     <>
       <PageHero
         eyebrow="Recruiter"
         title="My listings"
-        summary="Saved listings (from “Save listing” on the editor) appear here together with demo rows; they are stored in this browser until the API is connected. Edit opens the listing form; duplicate and archive are stubs."
+        summary="Every row here is stored in Atlas/Supabase (Program table). Only listings you created are shown. Archive hides a row from applicants without deleting history."
       />
+
+      {backendState === "loading" ? (
+        <p className="rml-empty" role="status">Loading programs from the server…</p>
+      ) : null}
+      {backendState === "error" ? (
+        <p className="rml-empty" role="alert" style={{ color: "var(--danger, #b91c1c)" }}>
+          {backendError}
+        </p>
+      ) : null}
 
       <div className="rml-toolbar">
         <label className="rml-search">
@@ -113,7 +189,9 @@ export default function RecruiterMyListingsPage() {
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={8} className="rml-empty">
-                  No listings match your filters.
+                  {backendState === "ready"
+                    ? "No listings yet. Click \"New listing\" to create one."
+                    : "No listings match your filters."}
                 </td>
               </tr>
             ) : (
@@ -123,13 +201,11 @@ export default function RecruiterMyListingsPage() {
                     <div className="rml-program-cell">
                       <div className="rml-program-name-row">
                         <span className="rml-program-name">{row.programName}</span>
-                        {row._savedLocally ? (
-                          <span className="rml-badge rml-badge--local" title="Stored in this browser only">
-                            Local
-                          </span>
-                        ) : null}
+                        <span className="rml-badge rml-badge--live" title="Stored in Supabase">
+                          Live DB
+                        </span>
                       </div>
-                      <span className="rml-program-id">{row.id}</span>
+                      <span className="rml-program-id">#{row.id}</span>
                     </div>
                   </td>
                   <td>{row.degree}</td>
@@ -140,34 +216,21 @@ export default function RecruiterMyListingsPage() {
                   </td>
                   <td className="rml-num">{row.applicationsCount.toLocaleString()}</td>
                   <td>
-                    <span
-                      className={`rml-deadline ${deadlineUrgency(row.daysUntilDeadline)}`}
-                      title={row.daysUntilDeadline != null ? `${row.daysUntilDeadline} days remaining` : undefined}
-                    >
-                      {row.nextDeadlineLabel}
-                      {row.daysUntilDeadline != null && row.status === "live" ? (
-                        <span className="rml-countdown"> ({row.daysUntilDeadline}d)</span>
-                      ) : null}
-                    </span>
+                    <span className="rml-deadline">{row.nextDeadlineLabel}</span>
                   </td>
                   <td className="rml-actions">
                     <Link to={`/programs/${row.id}`} className="button button-secondary rml-btn-compact">
                       Edit
                     </Link>
-                    <button
-                      type="button"
-                      className="button button-secondary rml-btn-compact"
-                      onClick={() => window.alert("Duplicate listing: will clone settings into a new draft (not wired yet).")}
-                    >
-                      Duplicate
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-secondary rml-btn-compact"
-                      onClick={() => window.alert("Archive listing: will hide from applicants and preserve history (not wired yet).")}
-                    >
-                      Archive
-                    </button>
+                    {row._isActive ? (
+                      <button
+                        type="button"
+                        className="button button-secondary rml-btn-compact"
+                        onClick={() => onArchive(row)}
+                      >
+                        Archive
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               ))

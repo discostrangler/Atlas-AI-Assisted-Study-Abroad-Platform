@@ -1,4 +1,4 @@
-import { DEGREE_BADGE_LABELS, INBOX_LISTING_TITLE, INBOX_STATUS_LABELS } from "../data/recruiterMockInbox";
+import { DEGREE_BADGE_LABELS, INBOX_LISTING_TITLE, INBOX_STATUS_LABELS } from "../data/recruiterInboxUi";
 
 /**
  * RFC 4180-style cell escaping for CSV.

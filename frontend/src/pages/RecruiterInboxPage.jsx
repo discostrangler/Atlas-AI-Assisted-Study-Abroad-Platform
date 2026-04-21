@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { listRecruiterApplications } from "../api/recruiterApi";
 import PageHero from "../components/PageHero";
 import {
   DEGREE_BADGE_LABELS,
@@ -9,11 +10,9 @@ import {
   INBOX_SORT_OPTIONS,
   INBOX_STATUS_LABELS,
   INBOX_STATUS_ROW_FILTERS,
-  RECRUITER_MOCK_INBOX,
-} from "../data/recruiterMockInbox";
+} from "../data/recruiterInboxUi";
 import { applyInboxFilters, getRoundOptionsForDegree, INBOX_DEGREE_FILTERS } from "../utils/inboxFilters";
 import {
-  RECRUITER_DEMO_ALERT_SUFFIX,
   RECRUITER_INBOX_BULK_ACTIONS,
   RECRUITER_INBOX_TOP_ACTIONS,
 } from "../data/recruiterApplicationActions";
@@ -64,15 +63,48 @@ export default function RecruiterInboxPage({ currentUser }) {
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [emailComposeRows, setEmailComposeRows] = useState(null);
   const [emailTemplateId, setEmailTemplateId] = useState(RECRUITER_EMAIL_TEMPLATE_NONE);
+  const [backendRows, setBackendRows] = useState([]);
+  const [backendState, setBackendState] = useState("idle");
+  const [backendError, setBackendError] = useState("");
 
   useEffect(() => {
     setRoundFilter("all");
   }, [degreeFilter]);
 
+  useEffect(() => {
+    let active = true;
+    async function refresh() {
+      setBackendState("loading");
+      setBackendError("");
+      try {
+        const data = await listRecruiterApplications();
+        if (!active) return;
+        setBackendRows(Array.isArray(data?.applications) ? data.applications : []);
+        setBackendState("ready");
+      } catch (err) {
+        if (!active) return;
+        setBackendError(err?.message || "Failed to load applications");
+        setBackendState("error");
+      }
+    }
+    refresh();
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id]);
+
   const roundOptions = useMemo(() => getRoundOptionsForDegree(degreeFilter), [degreeFilter]);
 
+  /**
+   * Every row on this page now comes from Supabase
+   * (`GET /api/recruiter/applications`). We keep the variable name
+   * `combinedRows` because it flows through filter/sort helpers that used to
+   * accept a merged mock+backend list.
+   */
+  const combinedRows = backendRows;
+
   const filtered = useMemo(() => {
-    const list = applyInboxFilters(RECRUITER_MOCK_INBOX, {
+    const list = applyInboxFilters(combinedRows, {
       degreeFilter,
       roundFilter,
       statusFilter,
@@ -81,7 +113,7 @@ export default function RecruiterInboxPage({ currentUser }) {
       query,
     });
     return sortRows(list, sortId);
-  }, [degreeFilter, roundFilter, statusFilter, residencyFilter, lorFilter, query, sortId]);
+  }, [combinedRows, degreeFilter, roundFilter, statusFilter, residencyFilter, lorFilter, query, sortId]);
 
   const metrics = useMemo(() => {
     const awaiting = filtered.filter((r) => r.status === "under_review").length;
@@ -92,7 +124,11 @@ export default function RecruiterInboxPage({ currentUser }) {
     const accepted = filtered.filter((r) => (r.offerLine || "").includes("Accepted")).length;
     const lorInc = filtered.filter((r) => r.lorReceived < r.lorRequired).length;
     return [
-      { label: "Total in view", value: filtered.length, hint: `${RECRUITER_MOCK_INBOX.length} in demo set` },
+      {
+        label: "Total in view",
+        value: filtered.length,
+        hint: `${backendRows.length} live from the server`,
+      },
       { label: "Awaiting review", value: awaiting, hint: unassigned ? `${unassigned} unassigned` : "All assigned" },
       { label: "Offers sent", value: offers, hint: accepted ? `${accepted} accepted` : "None accepted yet" },
       { label: "LOR incomplete", value: lorInc, hint: "Missing or partial LORs" },
@@ -158,7 +194,7 @@ export default function RecruiterInboxPage({ currentUser }) {
     window.alert(
       n === 0
         ? "Select at least one application."
-        : `${action}: ${n} selected — ${RECRUITER_DEMO_ALERT_SUFFIX}.`,
+        : `${action}: ${n} selected — this bulk action is not wired to the backend yet.`,
     );
   }
 
@@ -202,7 +238,7 @@ export default function RecruiterInboxPage({ currentUser }) {
   }
 
   function exportInboxCsvDownload() {
-    const rows = resolveInboxRowsForExport(filtered, selected, RECRUITER_MOCK_INBOX);
+    const rows = resolveInboxRowsForExport(filtered, selected, combinedRows);
     if (rows.length === 0) {
       window.alert("No applications to export.");
       return;
@@ -216,7 +252,7 @@ export default function RecruiterInboxPage({ currentUser }) {
       window.alert("Select at least one application.");
       return;
     }
-    const rows = resolveInboxRowsForExport(filtered, selected, RECRUITER_MOCK_INBOX);
+    const rows = resolveInboxRowsForExport(filtered, selected, combinedRows);
     setEmailComposeRows(rows);
     setEmailTemplateId(RECRUITER_EMAIL_TEMPLATE_NONE);
     setEmailModalOpen(true);
@@ -482,9 +518,11 @@ export default function RecruiterInboxPage({ currentUser }) {
       </div>
 
       <p className="rin-footnote">
-        Showing {filtered.length} of {RECRUITER_MOCK_INBOX.length} demo applications. Degree and round use two-layer filters;
-        PhD rows have no round. API not connected. Export CSV uses the current filters; email opens a compose window then your
-        mail app (BCC, demo addresses).
+        Showing {filtered.length} of {combinedRows.length} applications — all rows are pulled from
+        Supabase (<code>GET /api/recruiter/applications</code>).
+        {backendState === "loading" ? " Loading…" : ""}
+        {backendState === "error" ? ` Load failed: ${backendError}` : ""}
+        {" "}PhD rows have no round. Export CSV and email use the current filters.
       </p>
 
       {emailModalOpen && emailComposeRows && (

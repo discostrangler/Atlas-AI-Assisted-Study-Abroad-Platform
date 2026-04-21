@@ -26,7 +26,70 @@ import ShortlistPage from "./pages/ShortlistPage";
 
 const THEME_STORAGE_KEY = "atlas-theme";
 
-function normalizeProgram(apiProgram) {
+function degreeKey(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z]/g, "");
+}
+
+function degreesOverlap(programDegree, targetDegrees) {
+  const programKey = degreeKey(programDegree);
+  if (!programKey) return false;
+  return (targetDegrees || []).some((target) => {
+    const targetKeyValue = degreeKey(target);
+    if (!targetKeyValue) return false;
+    return programKey.includes(targetKeyValue) || targetKeyValue.includes(programKey);
+  });
+}
+
+/**
+ * Profile-aware fit heuristic for the discovery / shortlist cards.
+ *
+ * This is intentionally simple and deterministic (no network, no AI): the score
+ * is nudged up for each profile signal that lines up with the program, and
+ * every +N yields a matching one-line reason. Gemini's AI picks call
+ * (`rankDiscoveryPrograms`) can still override both fields for the top picks.
+ */
+function computeFit(apiProgram, currentUser) {
+  const profile = currentUser?.profile || {};
+  const targetCountry = (profile.target_country || "").trim();
+  const targetDegrees = Array.isArray(profile.target_degrees) ? profile.target_degrees : [];
+  const programCountry = apiProgram.country || "";
+  const programDegree = apiProgram.degree_level || "";
+
+  let score = 60;
+  const reasons = [];
+
+  if (targetCountry && programCountry && targetCountry.toLowerCase() === programCountry.toLowerCase()) {
+    score += 20;
+    reasons.push(`Matches your target country (${programCountry})`);
+  }
+  if (targetDegrees.length > 0 && degreesOverlap(programDegree, targetDegrees)) {
+    score += 15;
+    reasons.push(`Matches your target degree (${programDegree})`);
+  }
+  if (apiProgram.eligible) {
+    score += 5;
+    reasons.push("You're eligible now");
+  }
+  if (apiProgram.scholarship) {
+    score += 5;
+    reasons.push("Scholarship available");
+  }
+  if (apiProgram.internship) {
+    score += 5;
+    reasons.push("Internship pathway");
+  }
+
+  if (reasons.length === 0) {
+    reasons.push(programCountry ? `Program in ${programCountry}` : "Program in recruiter catalog");
+  }
+
+  return {
+    matchScore: Math.min(score, 99),
+    fitReasons: reasons.slice(0, 3),
+  };
+}
+
+function normalizeProgram(apiProgram, currentUser) {
   let years = Number(apiProgram.duration_years ?? 0);
   let months = Number(apiProgram.duration_months ?? 0);
 
@@ -40,6 +103,8 @@ function normalizeProgram(apiProgram) {
 
   if (!Number.isFinite(years) || years < 0) years = 0;
   if (!Number.isFinite(months) || months < 0) months = 0;
+
+  const { matchScore, fitReasons } = computeFit(apiProgram, currentUser);
 
   return {
     id: apiProgram.id,
@@ -60,8 +125,8 @@ function normalizeProgram(apiProgram) {
     minGpa: Number(apiProgram.min_gpa || 0),
     englishRequirement: apiProgram.english_requirement || "N/A",
     eligible: Boolean(apiProgram.eligible),
-    matchScore: 80,
-    fitReasons: [`Program in ${apiProgram.country || "target country"}`, "Visible in recruiter catalog"],
+    matchScore,
+    fitReasons,
     cautions: [],
   };
 }
@@ -196,7 +261,7 @@ function recruiterRoutes(currentUser, handleLogout, setTheme, setCurrentUser, th
     {
       path: "/listings",
       label: "My listings",
-      element: <RecruiterMyListingsPage />,
+      element: <RecruiterMyListingsPage currentUser={currentUser} />,
     },
     {
       path: "/programs/:listingId",
@@ -326,7 +391,7 @@ export default function App() {
         const [programData, overview] = await Promise.all([getPrograms(), getApplicationsOverview()]);
         if (!active) return;
 
-        const programs = (programData.programs || []).map(normalizeProgram);
+        const programs = (programData.programs || []).map((apiProgram) => normalizeProgram(apiProgram, currentUser));
         const shortlisted = overview.shortlisted || [];
         const shortlistedIds = shortlisted.map((program) => program.id);
 

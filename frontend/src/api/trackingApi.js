@@ -22,6 +22,10 @@ export function getPrograms() {
   return fetchJson("/api/programs");
 }
 
+export function getProgramDetail(programId) {
+  return fetchJson(`/api/programs/${programId}`);
+}
+
 export function createProgram(payload) {
   return fetchJson("/api/programs", {
     method: "POST",

@@ -33,6 +33,99 @@ class RecruiterProfile(models.Model):
     job_title = models.CharField(max_length=255, blank=True)
     department = models.CharField(max_length=255, blank=True)
     work_email = models.EmailField(blank=True)
+    # Branding shown on public-facing pages (populated via Recruiter Settings).
+    public_tagline = models.CharField(max_length=255, blank=True)
+    primary_accent = models.CharField(max_length=16, blank=True, help_text="CSS colour, e.g. '#6d28d9'.")
+    logo_path = models.CharField(max_length=512, blank=True, help_text="Relative path to uploaded logo asset.")
+
+
+class RecruiterNotificationPref(models.Model):
+    """Per-recruiter toggle bundle for event emails.
+
+    One row per AccountProfile (created on first GET if missing). Saving the
+    settings page PATCHes the existing row.
+    """
+
+    account = models.OneToOneField(
+        AccountProfile,
+        on_delete=models.CASCADE,
+        related_name="recruiter_notification_pref",
+    )
+    new_submission = models.BooleanField(default=True)
+    lor_received = models.BooleanField(default=True)
+    deadline_soon = models.BooleanField(default=True)
+    weekly_digest = models.BooleanField(default=False)
+    committee_message = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class RecruiterTeamInviteStatus(models.TextChoices):
+    PENDING = "pending", "Pending"
+    ACTIVE = "active", "Active"
+    REVOKED = "revoked", "Revoked"
+
+
+class RecruiterTeamInviteRole(models.TextChoices):
+    ADMIN = "admin", "Admin"
+    REVIEWER = "reviewer", "Reviewer"
+    READONLY = "readonly", "Read-only"
+
+
+class RecruiterTeamInvite(models.Model):
+    """Team member record owned by a recruiter user (the inviter).
+
+    NOTE: this stores the invite data only — no email is sent. Login / SSO is
+    out of scope. `linked_user` is populated when someone with this email
+    registers an Atlas account.
+    """
+
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="recruiter_team_invites_sent",
+    )
+    email = models.EmailField()
+    full_name = models.CharField(max_length=255, blank=True)
+    role = models.CharField(max_length=16, choices=RecruiterTeamInviteRole.choices, default=RecruiterTeamInviteRole.REVIEWER)
+    status = models.CharField(max_length=16, choices=RecruiterTeamInviteStatus.choices, default=RecruiterTeamInviteStatus.PENDING)
+    linked_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="recruiter_team_invites_received",
+    )
+    last_active_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["invited_by", "email"], name="unique_invite_per_inviter_email"),
+        ]
+
+
+class RecruiterApiKey(models.Model):
+    """Hashed API key record — plaintext is returned to the client *once* on rotate.
+
+    `key_hash` stores sha256(token). `key_last4` is the last 4 chars of the
+    token, shown next to the `atlas_live_…` preview in the UI.
+    """
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="recruiter_api_keys",
+    )
+    key_hash = models.CharField(max_length=128)
+    key_last4 = models.CharField(max_length=4)
+    label = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
 
 
 class RecruiterApplicationDetail(models.Model):
