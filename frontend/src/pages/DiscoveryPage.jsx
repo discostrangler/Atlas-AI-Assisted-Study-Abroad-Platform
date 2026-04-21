@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getDiscoverySummary, rankDiscoveryPrograms } from "../api/discoveryAssistantApi";
+import ConversationalAssistant from "../components/ConversationalAssistant";
 import PageHero from "../components/PageHero";
 import ProgramCard from "../components/ProgramCard";
 
@@ -7,12 +9,28 @@ const defaultFilters = {
   country: "All",
   subject: "All",
   intake: "All",
-  tuitionMax: 40000,
+  tuitionMax: 200000,
   eligibleOnly: false,
   scholarshipOnly: false,
   internshipOnly: false,
   sortBy: "match",
 };
+
+function buildDefaultFilters(currentUser, availableCountries = []) {
+  const targetCountry = currentUser?.profile?.target_country?.trim();
+  const hasTargetCountry = targetCountry && availableCountries.includes(targetCountry);
+
+  return {
+    ...defaultFilters,
+    country: hasTargetCountry ? targetCountry : "All",
+  };
+}
+
+const DISCOVERY_STARTER_PROMPTS = [
+  "Why were these picks recommended?",
+  "Which one is best for my budget?",
+  "Compare these picks for internship potential.",
+];
 
 function sortPrograms(programs, sortBy) {
   const sorted = [...programs];
@@ -28,54 +46,79 @@ function sortPrograms(programs, sortBy) {
   return sorted;
 }
 
+function toHistoryPayload(messages) {
+  return messages
+    .filter((message) => !message.isError)
+    .map((message) => ({
+      role: message.role,
+      text: message.text,
+    }))
+    .slice(-8);
+}
+
 export default function DiscoveryPage({
+  currentUser,
   programs,
   shortlistedIds,
   comparedIds,
   onToggleShortlist,
   onToggleCompare,
 }) {
-  const [filters, setFilters] = useState(defaultFilters);
-
   const countries = ["All", ...new Set(programs.map((program) => program.country))];
+  const availableCountries = countries.filter((country) => country !== "All");
+  const selectedTargetCountry = currentUser?.profile?.target_country?.trim() || "";
+  const profileCountryAvailable = Boolean(selectedTargetCountry && availableCountries.includes(selectedTargetCountry));
+  const [filters, setFilters] = useState(() => buildDefaultFilters(currentUser, availableCountries));
+  const [assistantMessages, setAssistantMessages] = useState([]);
+  const [assistantQuestion, setAssistantQuestion] = useState("");
+  const [assistantState, setAssistantState] = useState("idle");
+  const [followUpSuggestions, setFollowUpSuggestions] = useState([]);
+  const [rankingState, setRankingState] = useState("idle");
+  const [rankingError, setRankingError] = useState("");
+  const [rankingSummary, setRankingSummary] = useState("");
+  const [recommendedPrograms, setRecommendedPrograms] = useState([]);
+
   const subjects = ["All", ...new Set(programs.map((program) => program.subject))];
   const intakes = ["All", ...new Set(programs.map((program) => program.intake))];
+
+  useEffect(() => {
+    setFilters((currentFilters) => {
+      const nextCountry = profileCountryAvailable ? selectedTargetCountry : "All";
+      if (currentFilters.country === nextCountry) {
+        return currentFilters;
+      }
+      return {
+        ...currentFilters,
+        country: nextCountry,
+      };
+    });
+  }, [profileCountryAvailable, selectedTargetCountry]);
 
   const filteredPrograms = sortPrograms(
     programs.filter((program) => {
       const query = filters.query.trim().toLowerCase();
 
-      if (
-        query &&
-        !`${program.university} ${program.program} ${program.subject}`.toLowerCase().includes(query)
-      ) {
+      if (query && !`${program.university} ${program.program} ${program.subject}`.toLowerCase().includes(query)) {
         return false;
       }
-
       if (filters.country !== "All" && program.country !== filters.country) {
         return false;
       }
-
       if (filters.subject !== "All" && program.subject !== filters.subject) {
         return false;
       }
-
       if (filters.intake !== "All" && program.intake !== filters.intake) {
         return false;
       }
-
       if (program.tuition > filters.tuitionMax) {
         return false;
       }
-
       if (filters.eligibleOnly && !program.eligible) {
         return false;
       }
-
       if (filters.scholarshipOnly && !program.scholarship) {
         return false;
       }
-
       if (filters.internshipOnly && !program.internship) {
         return false;
       }
@@ -85,18 +128,155 @@ export default function DiscoveryPage({
     filters.sortBy,
   );
 
-  const recommendedPrograms = filteredPrograms.slice(0, 3);
+  const filteredProgramSignature = filteredPrograms.map((program) => program.id).join(":");
+  const recommendationSignature = recommendedPrograms.map((program) => program.id).join(":");
+  const programLookup = Object.fromEntries(recommendedPrograms.map((program) => [program.id, program.program]));
 
-  const updateFilter = (key, value) => {
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadAiPicks() {
+      if (filteredPrograms.length === 0) {
+        setRecommendedPrograms([]);
+        setRankingSummary("");
+        setRankingError("");
+        setRankingState("idle");
+        return;
+      }
+
+      setRankingState("loading");
+      setRankingError("");
+
+      try {
+        const candidatePrograms = filteredPrograms.slice(0, 12);
+        const data = await rankDiscoveryPrograms({
+          user_profile: currentUser,
+          filters,
+          programs: candidatePrograms,
+        });
+        if (cancelled) {
+          return;
+        }
+
+        const programMap = new Map(filteredPrograms.map((program) => [program.id, program]));
+        const rankedPrograms = (data.ranked_programs || [])
+          .map((item) => {
+            const program = programMap.get(item.program_id);
+            if (!program) {
+              return null;
+            }
+            return {
+              ...program,
+              matchScore: item.match_score,
+              fitReasons: [item.reason, ...(program.fitReasons || [])].filter(Boolean).slice(0, 3),
+              cautions: item.cautions || [],
+            };
+          })
+          .filter(Boolean);
+
+        setRecommendedPrograms(rankedPrograms.slice(0, 3));
+        setRankingSummary(data.summary || "");
+        setRankingState("ready");
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        setRecommendedPrograms([]);
+        setRankingSummary("");
+        setRankingError(error.message);
+        setRankingState("error");
+      }
+    }
+
+    loadAiPicks();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, filters, filteredProgramSignature]);
+
+  useEffect(() => {
+    setAssistantMessages([]);
+    setAssistantQuestion("");
+    setAssistantState("idle");
+    setFollowUpSuggestions([]);
+  }, [recommendationSignature]);
+
+  function updateFilter(key, value) {
     setFilters((currentFilters) => ({
       ...currentFilters,
       [key]: value,
     }));
-  };
+  }
 
-  const resetFilters = () => {
-    setFilters(defaultFilters);
-  };
+  function resetFilters() {
+    setFilters(buildDefaultFilters(currentUser, availableCountries));
+  }
+
+  async function submitQuestion(questionText) {
+    const trimmedQuestion = questionText.trim();
+    if (!trimmedQuestion || recommendedPrograms.length === 0 || assistantState === "loading") {
+      return;
+    }
+
+    const nextUserMessage = {
+      id: `discovery-user-${Date.now()}`,
+      role: "user",
+      text: trimmedQuestion,
+    };
+    const history = [...assistantMessages, nextUserMessage];
+
+    setAssistantMessages(history);
+    setAssistantQuestion("");
+    setAssistantState("loading");
+
+    try {
+      const data = await getDiscoverySummary({
+        user_profile: currentUser,
+        filters,
+        programs: recommendedPrograms,
+        question: trimmedQuestion,
+        history: toHistoryPayload(history),
+      });
+
+      setAssistantMessages((currentMessages) => [
+        ...currentMessages,
+        {
+          id: `discovery-assistant-${Date.now()}`,
+          role: "assistant",
+          text: data.reply,
+          programReasons: data.program_reasons || [],
+        },
+      ]);
+      setFollowUpSuggestions(data.follow_up_suggestions || []);
+      setAssistantState("ready");
+    } catch (error) {
+      setAssistantMessages((currentMessages) => [
+        ...currentMessages,
+        {
+          id: `discovery-error-${Date.now()}`,
+          role: "assistant",
+          text: error.message,
+          isError: true,
+        },
+      ]);
+      setFollowUpSuggestions([]);
+      setAssistantState("error");
+    }
+  }
+
+  function handleAssistantSubmit(event) {
+    event.preventDefault();
+    submitQuestion(assistantQuestion);
+  }
+
+  function handleAssistantKeyDown(event) {
+    if (event.key !== "Enter" || event.shiftKey) {
+      return;
+    }
+    event.preventDefault();
+    submitQuestion(assistantQuestion);
+  }
 
   return (
     <>
@@ -134,11 +314,11 @@ export default function DiscoveryPage({
             <span>Country</span>
             <div className="select-shell">
               <select className="select-input" value={filters.country} onChange={(event) => updateFilter("country", event.target.value)}>
-              {countries.map((country) => (
+                {countries.map((country) => (
                   <option key={country} value={country}>
-                  {country}
+                    {country}
                   </option>
-              ))}
+                ))}
               </select>
             </div>
           </label>
@@ -147,11 +327,11 @@ export default function DiscoveryPage({
             <span>Subject</span>
             <div className="select-shell">
               <select className="select-input" value={filters.subject} onChange={(event) => updateFilter("subject", event.target.value)}>
-              {subjects.map((subject) => (
+                {subjects.map((subject) => (
                   <option key={subject} value={subject}>
-                  {subject}
+                    {subject}
                   </option>
-              ))}
+                ))}
               </select>
             </div>
           </label>
@@ -160,11 +340,11 @@ export default function DiscoveryPage({
             <span>Intake</span>
             <div className="select-shell">
               <select className="select-input" value={filters.intake} onChange={(event) => updateFilter("intake", event.target.value)}>
-              {intakes.map((intake) => (
+                {intakes.map((intake) => (
                   <option key={intake} value={intake}>
-                  {intake}
+                    {intake}
                   </option>
-              ))}
+                ))}
               </select>
             </div>
           </label>
@@ -180,7 +360,7 @@ export default function DiscoveryPage({
                 className="range-input"
                 type="range"
                 min="5000"
-                max="40000"
+                max="200000"
                 step="1000"
                 value={filters.tuitionMax}
                 onChange={(event) => updateFilter("tuitionMax", Number(event.target.value))}
@@ -238,6 +418,12 @@ export default function DiscoveryPage({
             <div>
               <p className="list-label">Program results</p>
               <h2>{filteredPrograms.length} matching programs</h2>
+              {selectedTargetCountry ? (
+                <p className="support-text">
+                  Profile target country: {selectedTargetCountry}
+                  {!profileCountryAvailable ? " (no current matches, showing all countries)" : ""}
+                </p>
+              ) : null}
             </div>
 
             <label className="field-inline">
@@ -257,23 +443,60 @@ export default function DiscoveryPage({
               <div>
                 <p className="list-label">AI picks</p>
                 <h2>Recommended for your current filters</h2>
+                {rankingSummary ? <p className="support-text">{rankingSummary}</p> : null}
               </div>
-              <span className="support-text">Top {recommendedPrograms.length} ranked results</span>
+              <span className="support-text">
+                {rankingState === "loading" ? "Refreshing Gemini picks..." : `Top ${recommendedPrograms.length} ranked results`}
+              </span>
             </div>
 
-            <div className="program-rail">
-              {recommendedPrograms.map((program) => (
-                <ProgramCard
-                  key={program.id}
-                  className="program-card-rail"
-                  program={program}
-                  isShortlisted={shortlistedIds.includes(program.id)}
-                  isCompared={comparedIds.includes(program.id)}
-                  onToggleShortlist={onToggleShortlist}
-                  onToggleCompare={onToggleCompare}
-                />
-              ))}
-            </div>
+            {rankingState === "loading" ? <section className="planner-banner">Generating Gemini-ranked picks...</section> : null}
+            {rankingState === "error" ? <section className="planner-banner planner-banner-error">{rankingError}</section> : null}
+
+            {recommendedPrograms.length > 0 ? (
+              <div className="program-rail">
+                {recommendedPrograms.map((program) => (
+                  <ProgramCard
+                    key={program.id}
+                    className="program-card-rail"
+                    program={program}
+                    isShortlisted={shortlistedIds.includes(program.id)}
+                    isCompared={comparedIds.includes(program.id)}
+                    onToggleShortlist={onToggleShortlist}
+                    onToggleCompare={onToggleCompare}
+                  />
+                ))}
+              </div>
+            ) : rankingState === "idle" ? (
+              <section className="empty-state empty-state-compact">
+                <h2>No programs match these filters</h2>
+                <p>Widen the filters to give Gemini candidates to rank.</p>
+              </section>
+            ) : null}
+
+            <ConversationalAssistant
+              title="AI picks assistant"
+              subtitle="Ask why these programs surfaced, what tradeoffs matter, and which choice best matches your current constraints."
+              emptyTitle={recommendedPrograms.length === 0 ? "No AI picks yet" : "Ask about the current picks"}
+              emptyText={
+                recommendedPrograms.length === 0
+                  ? "Adjust the filters until at least one program appears in AI picks, then ask the assistant to explain the shortlist."
+                  : "The assistant answers against your current profile, active filters, and the specific picks shown above."
+              }
+              messages={assistantMessages}
+              question={assistantQuestion}
+              onQuestionChange={setAssistantQuestion}
+              onSubmit={handleAssistantSubmit}
+              onKeyDown={handleAssistantKeyDown}
+              onPromptClick={submitQuestion}
+              loading={assistantState === "loading"}
+              disabled={recommendedPrograms.length === 0 || rankingState === "loading"}
+              starterPrompts={DISCOVERY_STARTER_PROMPTS}
+              followUpSuggestions={followUpSuggestions}
+              composerPlaceholder="Ask why these picks surfaced, which one best fits your budget, or what tradeoff matters most."
+              helperText="The assistant uses your session profile, the active discovery filters, the current AI picks, and recent chat context."
+              programLookup={programLookup}
+            />
           </section>
 
           <section className="program-list">

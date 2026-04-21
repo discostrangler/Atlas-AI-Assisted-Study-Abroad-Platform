@@ -122,3 +122,24 @@ Recommended next backend additions:
 ## Current scope
 
 The Django backend and React frontend now run as separate app surfaces. Tracking pages are server-rendered in Django, while the planning workflow lives in React and talks to Django-served `/api/planning/*` endpoints.
+
+## FastAPI + Supabase bootstrap
+
+The `app/` FastAPI service can now be pointed at Supabase Postgres and Supabase Storage.
+
+Recommended environment values:
+
+```bash
+DATABASE_URL=postgresql+asyncpg://...
+AUTO_CREATE_SCHEMA=false
+STORAGE_BACKEND=supabase
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_SECRET_KEY=<server-only key>
+SUPABASE_STORAGE_BUCKET=documents
+```
+
+Then apply schema and seed demo data:
+
+```bash
+python -m app.bootstrap
+```

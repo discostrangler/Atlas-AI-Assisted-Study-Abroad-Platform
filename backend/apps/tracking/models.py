@@ -5,11 +5,31 @@ from django.db import models
 
 
 class Program(models.Model):
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_programs",
+    )
     name = models.CharField(max_length=255)
     university = models.CharField(max_length=255)
     country = models.CharField(max_length=100, blank=True)
+    city = models.CharField(max_length=100, blank=True)
     major = models.CharField(max_length=255, blank=True)
+    degree_level = models.CharField(max_length=50, blank=True, default="Masters")
+    tuition = models.PositiveIntegerField(default=0)
+    living_cost = models.PositiveIntegerField(default=0)
+    duration = models.CharField(max_length=64, blank=True)
     intake_term = models.CharField(max_length=50, blank=True)
+    deadline = models.CharField(max_length=32, blank=True)
+    ranking_band = models.CharField(max_length=64, blank=True)
+    scholarship = models.BooleanField(default=False)
+    internship = models.BooleanField(default=False)
+    min_gpa = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    english_requirement = models.CharField(max_length=128, blank=True)
+    eligible = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["name"]

@@ -102,6 +102,9 @@ async def seed_async() -> None:
             "CV_2026.pdf",
             1024,
             "Resume",
+            "local",
+            None,
+            "application/pdf",
         )
         doc_sop = await create_document(
             session,
@@ -111,6 +114,9 @@ async def seed_async() -> None:
             "SOP_ETH.pdf",
             2048,
             "Statement of Purpose",
+            "local",
+            None,
+            "application/pdf",
         )
 
         # Map documents to first application

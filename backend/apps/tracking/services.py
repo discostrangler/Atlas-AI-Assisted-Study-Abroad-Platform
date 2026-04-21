@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from django.conf import settings
@@ -34,6 +35,20 @@ DEFAULT_MILESTONES = {
 MILESTONE_DUE_DAY_OFFSETS = [14, 28, 42, 56]
 
 
+def _coerce_min_gpa(value) -> Decimal:
+    if value in (None, ""):
+        return Decimal("0.00")
+    try:
+        parsed = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return Decimal("0.00")
+    if parsed < 0:
+        return Decimal("0.00")
+    if parsed > Decimal("10.00"):
+        return Decimal("10.00")
+    return parsed.quantize(Decimal("0.01"))
+
+
 def milestone_due_date_for_order(base_dt, order: int):
     idx = order if 0 <= order < len(MILESTONE_DUE_DAY_OFFSETS) else len(MILESTONE_DUE_DAY_OFFSETS) - 1
     return base_dt + timedelta(days=MILESTONE_DUE_DAY_OFFSETS[idx])
@@ -64,10 +79,10 @@ def ensure_demo_data():
             ]
         )
 
-    for program in Program.objects.all():
+    for program in Program.objects.filter(is_active=True):
         Shortlist.objects.get_or_create(user=user, program=program)
 
-    for program in Program.objects.order_by("id")[:2]:
+    for program in Program.objects.filter(is_active=True).order_by("id")[:2]:
         application, created = Application.objects.get_or_create(user=user, program=program)
         if created:
             base_dt = application.created_at or timezone.now()
@@ -137,6 +152,9 @@ def get_application(user, application_id: int):
 
 @transaction.atomic
 def create_application(user, program_id: int):
+    program = Program.objects.filter(id=program_id, is_active=True).first()
+    if not program:
+        raise ValueError("Program not found")
     if Application.objects.filter(user=user, program_id=program_id).exists():
         raise ValueError("Application for this program already exists")
     application = Application.objects.create(user=user, program_id=program_id)
@@ -199,20 +217,25 @@ def toggle_task(user, task_id: int):
     return task
 
 
-def list_programs():
-    return list(Program.objects.order_by("name"))
+def list_programs(include_inactive: bool = False):
+    queryset = Program.objects.all()
+    if not include_inactive:
+        queryset = queryset.filter(is_active=True)
+    return list(queryset.order_by("name"))
 
 
 def list_shortlisted_programs(user):
-    return list(Program.objects.filter(shortlist_items__user=user).order_by("name"))
+    return list(Program.objects.filter(shortlist_items__user=user, is_active=True).order_by("name"))
 
 
 def list_programs_not_in_shortlist(user):
     shortlisted_ids = Shortlist.objects.filter(user=user).values_list("program_id", flat=True)
-    return list(Program.objects.exclude(id__in=shortlisted_ids).order_by("name"))
+    return list(Program.objects.filter(is_active=True).exclude(id__in=shortlisted_ids).order_by("name"))
 
 
 def add_to_shortlist(user, program_id: int) -> bool:
+    if not Program.objects.filter(id=program_id, is_active=True).exists():
+        raise ValueError("Program not found")
     _, created = Shortlist.objects.get_or_create(user=user, program_id=program_id)
     return created
 
@@ -220,6 +243,118 @@ def add_to_shortlist(user, program_id: int) -> bool:
 def remove_from_shortlist(user, program_id: int) -> bool:
     deleted, _ = Shortlist.objects.filter(user=user, program_id=program_id).delete()
     return bool(deleted)
+
+
+def create_program(
+    *,
+    created_by,
+    name: str,
+    university: str,
+    country: str = "",
+    city: str = "",
+    major: str = "",
+    degree_level: str = "Masters",
+    tuition: int = 0,
+    living_cost: int = 0,
+    duration: str = "",
+    intake_term: str = "",
+    deadline: str = "",
+    ranking_band: str = "",
+    scholarship: bool = False,
+    internship: bool = False,
+    min_gpa=0,
+    english_requirement: str = "",
+    eligible: bool = True,
+):
+    return Program.objects.create(
+        created_by=created_by,
+        name=name.strip(),
+        university=university.strip(),
+        country=(country or "").strip(),
+        city=(city or "").strip(),
+        major=(major or "").strip(),
+        degree_level=(degree_level or "Masters").strip(),
+        tuition=max(int(tuition or 0), 0),
+        living_cost=max(int(living_cost or 0), 0),
+        duration=(duration or "").strip(),
+        intake_term=(intake_term or "").strip(),
+        deadline=(deadline or "").strip(),
+        ranking_band=(ranking_band or "").strip(),
+        scholarship=bool(scholarship),
+        internship=bool(internship),
+        min_gpa=_coerce_min_gpa(min_gpa),
+        english_requirement=(english_requirement or "").strip(),
+        eligible=bool(eligible),
+        is_active=True,
+    )
+
+
+def update_program(
+    program: Program,
+    *,
+    name: str | None = None,
+    university: str | None = None,
+    country: str | None = None,
+    city: str | None = None,
+    major: str | None = None,
+    degree_level: str | None = None,
+    tuition: int | None = None,
+    living_cost: int | None = None,
+    duration: str | None = None,
+    intake_term: str | None = None,
+    deadline: str | None = None,
+    ranking_band: str | None = None,
+    scholarship: bool | None = None,
+    internship: bool | None = None,
+    min_gpa=None,
+    english_requirement: str | None = None,
+    eligible: bool | None = None,
+    is_active: bool | None = None,
+) -> Program:
+    if name is not None:
+        program.name = name.strip()
+    if university is not None:
+        program.university = university.strip()
+    if country is not None:
+        program.country = country.strip()
+    if city is not None:
+        program.city = city.strip()
+    if major is not None:
+        program.major = major.strip()
+    if degree_level is not None:
+        program.degree_level = degree_level.strip() or "Masters"
+    if tuition is not None:
+        program.tuition = max(int(tuition), 0)
+    if living_cost is not None:
+        program.living_cost = max(int(living_cost), 0)
+    if duration is not None:
+        program.duration = duration.strip()
+    if intake_term is not None:
+        program.intake_term = intake_term.strip()
+    if deadline is not None:
+        program.deadline = deadline.strip()
+    if ranking_band is not None:
+        program.ranking_band = ranking_band.strip()
+    if scholarship is not None:
+        program.scholarship = bool(scholarship)
+    if internship is not None:
+        program.internship = bool(internship)
+    if min_gpa is not None:
+        program.min_gpa = _coerce_min_gpa(min_gpa)
+    if english_requirement is not None:
+        program.english_requirement = english_requirement.strip()
+    if eligible is not None:
+        program.eligible = bool(eligible)
+    if is_active is not None:
+        program.is_active = bool(is_active)
+    program.save()
+    return program
+
+
+def deactivate_program(program: Program) -> Program:
+    program.is_active = False
+    program.save(update_fields=["is_active"])
+    return program
 
 
 def list_documents(user):
