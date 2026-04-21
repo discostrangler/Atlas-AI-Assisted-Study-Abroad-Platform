@@ -124,6 +124,9 @@ function blockedPathsForRole(role) {
     "/inbox/:applicationId",
     "/settings",
     "/recruiter/postings",
+  ];
+}
+
 function studentRoutes(currentUser, studentPrograms, shortlistedIds, comparedIds, onToggleShortlist, onToggleCompare) {
   const shortlistedPrograms = studentPrograms.filter((program) => shortlistedIds.includes(program.id));
   const comparedPrograms = shortlistedPrograms.filter((program) => comparedIds.includes(program.id));
