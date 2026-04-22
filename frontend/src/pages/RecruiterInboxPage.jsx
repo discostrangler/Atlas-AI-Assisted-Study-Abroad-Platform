@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { listRecruiterApplications } from "../api/recruiterApi";
+import { listRecruiterApplications, patchRecruiterApplication } from "../api/recruiterApi";
 import PageHero from "../components/PageHero";
 import {
   DEGREE_BADGE_LABELS,
@@ -35,6 +35,26 @@ function lorTone(row) {
   return "partial";
 }
 
+/**
+ * True when the row has no reviewer assigned. The backend serializer returns
+ * `reviewerLine === "Unassigned"` (see
+ * `backend/apps/accounts/recruiter_applications_list.py`) and null-safe here so
+ * older rows without the field still render something sensible.
+ */
+function isReviewerUnassigned(row) {
+  if (row.reviewer && row.reviewer.id) return false;
+  const line = (row.reviewerLine || "").trim();
+  return line === "" || line.toLowerCase() === "unassigned";
+}
+
+function reviewerDisplay(row) {
+  if (row.reviewer && (row.reviewer.full_name || row.reviewer.email)) {
+    return row.reviewer.full_name || row.reviewer.email;
+  }
+  const line = (row.reviewerLine || "").trim();
+  return line || "Unassigned";
+}
+
 function sortRows(list, sortId) {
   const copy = [...list];
   if (sortId === "name_asc") copy.sort((a, b) => a.name.localeCompare(b.name));
@@ -63,6 +83,12 @@ export default function RecruiterInboxPage({ currentUser }) {
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [emailComposeRows, setEmailComposeRows] = useState(null);
   const [emailTemplateId, setEmailTemplateId] = useState(RECRUITER_EMAIL_TEMPLATE_NONE);
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignRows, setAssignRows] = useState([]);
+  const [assignEmailDraft, setAssignEmailDraft] = useState("");
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [assignError, setAssignError] = useState("");
+  const [assignResults, setAssignResults] = useState(null);
   const [backendRows, setBackendRows] = useState([]);
   const [backendState, setBackendState] = useState("idle");
   const [backendError, setBackendError] = useState("");
@@ -70,6 +96,19 @@ export default function RecruiterInboxPage({ currentUser }) {
   useEffect(() => {
     setRoundFilter("all");
   }, [degreeFilter]);
+
+  async function refreshBackendRows() {
+    setBackendState("loading");
+    setBackendError("");
+    try {
+      const data = await listRecruiterApplications();
+      setBackendRows(Array.isArray(data?.applications) ? data.applications : []);
+      setBackendState("ready");
+    } catch (err) {
+      setBackendError(err?.message || "Failed to load applications");
+      setBackendState("error");
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -118,7 +157,7 @@ export default function RecruiterInboxPage({ currentUser }) {
   const metrics = useMemo(() => {
     const awaiting = filtered.filter((r) => r.status === "under_review").length;
     const unassigned = filtered.filter(
-      (r) => r.status === "under_review" && (r.reviewerLine || "").includes("Unassigned"),
+      (r) => r.status === "under_review" && isReviewerUnassigned(r),
     ).length;
     const offers = filtered.filter((r) => r.status === "offer").length;
     const accepted = filtered.filter((r) => (r.offerLine || "").includes("Accepted")).length;
@@ -207,7 +246,7 @@ export default function RecruiterInboxPage({ currentUser }) {
         openEmailComposeModal();
         break;
       case "assign_reviewers":
-        bulkMessage("Assign reviewers");
+        openAssignReviewerModal();
         break;
       default:
         break;
@@ -222,8 +261,10 @@ export default function RecruiterInboxPage({ currentUser }) {
     const def = RECRUITER_INBOX_BULK_ACTIONS.find((a) => a.id === actionId);
     const label = def?.label ?? actionId;
     switch (actionId) {
-      case "move_stage":
       case "assign_reviewers":
+        openAssignReviewerModal();
+        break;
+      case "move_stage":
         bulkMessage(label);
         break;
       case "send_email":
@@ -262,6 +303,87 @@ export default function RecruiterInboxPage({ currentUser }) {
     setEmailModalOpen(false);
     setEmailComposeRows(null);
   }
+
+  function openAssignReviewerModal() {
+    if (selected.size === 0) {
+      window.alert("Select at least one application.");
+      return;
+    }
+    const rows = resolveInboxRowsForExport(filtered, selected, combinedRows).filter(
+      (r) => r.backendApplicationId,
+    );
+    if (rows.length === 0) {
+      window.alert("Selected rows have no backend ID — refresh and retry.");
+      return;
+    }
+    setAssignRows(rows);
+    setAssignEmailDraft("");
+    setAssignError("");
+    setAssignResults(null);
+    setAssignModalOpen(true);
+  }
+
+  function closeAssignReviewerModal() {
+    if (assignBusy) return;
+    setAssignModalOpen(false);
+    setAssignRows([]);
+    setAssignEmailDraft("");
+    setAssignError("");
+    setAssignResults(null);
+  }
+
+  async function submitAssignReviewerFromModal({ clear = false } = {}) {
+    if (assignBusy) return;
+    const email = assignEmailDraft.trim();
+    if (!clear && !email) {
+      setAssignError("Enter a reviewer email, or use Clear reviewer.");
+      return;
+    }
+    if (assignRows.length === 0) return;
+
+    setAssignBusy(true);
+    setAssignError("");
+    const patch = clear ? { reviewer_user_id: null } : { reviewer_email: email };
+    const settled = await Promise.allSettled(
+      assignRows.map((r) => patchRecruiterApplication(r.backendApplicationId, patch)),
+    );
+    const results = settled.map((s, idx) => ({
+      row: assignRows[idx],
+      ok: s.status === "fulfilled",
+      error:
+        s.status === "rejected"
+          ? s.reason?.message || String(s.reason || "Request failed")
+          : null,
+    }));
+    setAssignResults(results);
+    setAssignBusy(false);
+
+    const anyOk = results.some((r) => r.ok);
+    if (anyOk) {
+      await refreshBackendRows();
+      if (results.every((r) => r.ok)) {
+        setSelected(new Set());
+      }
+    }
+  }
+
+  const reviewerEmailSuggestions = useMemo(() => {
+    const set = new Set();
+    combinedRows.forEach((r) => {
+      const em = r.reviewer?.email?.trim();
+      if (em) set.add(em);
+    });
+    return Array.from(set).sort();
+  }, [combinedRows]);
+
+  useEffect(() => {
+    if (!assignModalOpen) return undefined;
+    function onKeyDown(e) {
+      if (e.key === "Escape") closeAssignReviewerModal();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [assignModalOpen, assignBusy]);
 
   function confirmSendEmailFromModal() {
     if (!emailComposeRows?.length) return;
@@ -451,13 +573,14 @@ export default function RecruiterInboxPage({ currentUser }) {
               <th scope="col">Round</th>
               <th scope="col">Type</th>
               <th scope="col">LOR</th>
+              <th scope="col">Reviewer</th>
               <th scope="col">Status</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={10} className="rin-table-empty">
+                <td colSpan={11} className="rin-table-empty">
                   No applications match your filters.
                 </td>
               </tr>
@@ -503,6 +626,16 @@ export default function RecruiterInboxPage({ currentUser }) {
                   <td>
                     <span className={`rin-table-lor rin-table-lor--${lorTone(row)}`}>
                       {row.lorReceived}/{row.lorRequired}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      className={`rin-reviewer-cell ${
+                        isReviewerUnassigned(row) ? "rin-reviewer-cell--unassigned" : ""
+                      }`}
+                      title={row.reviewer?.email || ""}
+                    >
+                      {reviewerDisplay(row)}
                     </span>
                   </td>
                   <td>
@@ -598,6 +731,107 @@ export default function RecruiterInboxPage({ currentUser }) {
               </button>
               <button type="button" className="button" onClick={confirmSendEmailFromModal}>
                 Open in mail app
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {assignModalOpen && (
+        <div
+          className="rin-modal-overlay"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeAssignReviewerModal();
+          }}
+        >
+          <div
+            className="rin-modal-panel confirm-modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rin-assign-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="rin-assign-modal-title" className="rin-modal-title">
+              Assign reviewer
+            </h2>
+            <p className="rin-modal-sub">
+              {assignRows.length} application(s) will be updated. The reviewer must already have
+              an active account — invite them via <em>Settings → Team</em> first if needed.
+            </p>
+
+            <ul className="rin-assign-rowlist" aria-label="Applications to update">
+              {assignRows.map((r) => (
+                <li key={r.id}>
+                  <strong>{r.name}</strong>
+                  <span className="rin-assign-rowlist-sub">
+                    {r.program || "—"}
+                    {r.reviewer?.email ? ` · currently: ${r.reviewer.email}` : " · currently: Unassigned"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            <label className="rin-email-modal-field">
+              <span>Reviewer email</span>
+              <input
+                type="email"
+                list="rin-reviewer-email-suggestions"
+                placeholder="reviewer@example.com"
+                value={assignEmailDraft}
+                onChange={(e) => setAssignEmailDraft(e.target.value)}
+                disabled={assignBusy}
+                autoFocus
+              />
+              <datalist id="rin-reviewer-email-suggestions">
+                {reviewerEmailSuggestions.map((em) => (
+                  <option key={em} value={em} />
+                ))}
+              </datalist>
+            </label>
+
+            {assignError ? <p className="rin-assign-error">{assignError}</p> : null}
+
+            {assignResults ? (
+              <ul className="rin-assign-results" aria-label="Assignment results">
+                {assignResults.map((res) => (
+                  <li
+                    key={res.row.id}
+                    className={res.ok ? "rin-assign-result--ok" : "rin-assign-result--err"}
+                  >
+                    <strong>{res.row.name}</strong>
+                    {" — "}
+                    {res.ok ? "updated" : `failed: ${res.error}`}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            <div className="rin-modal-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={closeAssignReviewerModal}
+                disabled={assignBusy}
+              >
+                {assignResults && assignResults.every((r) => r.ok) ? "Close" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => submitAssignReviewerFromModal({ clear: true })}
+                disabled={assignBusy}
+                title="Remove the reviewer from all selected applications"
+              >
+                {assignBusy ? "Working…" : "Clear reviewer"}
+              </button>
+              <button
+                type="button"
+                className="button"
+                onClick={() => submitAssignReviewerFromModal()}
+                disabled={assignBusy || !assignEmailDraft.trim()}
+              >
+                {assignBusy ? "Assigning…" : "Assign"}
               </button>
             </div>
           </div>

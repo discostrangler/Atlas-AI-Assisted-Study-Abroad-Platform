@@ -63,6 +63,9 @@ export default function RecruiterMyListingsPage({ currentUser }) {
   const [backendState, setBackendState] = useState("idle");
   const [backendError, setBackendError] = useState("");
   const [refreshToken, setRefreshToken] = useState(0);
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -109,18 +112,42 @@ export default function RecruiterMyListingsPage({ currentUser }) {
     return list;
   }, [backendRows, statusFilter, query]);
 
-  async function onArchive(row) {
-    const ok = window.confirm(
-      `Archive "${row.programName}"? Applicants will no longer see it; existing applications are preserved.`,
-    );
-    if (!ok) return;
+  function openArchiveModal(row) {
+    setArchiveTarget(row);
+    setArchiveError("");
+    setArchiveBusy(false);
+  }
+
+  function closeArchiveModal() {
+    if (archiveBusy) return;
+    setArchiveTarget(null);
+    setArchiveError("");
+  }
+
+  async function confirmArchive() {
+    if (!archiveTarget) return;
+    setArchiveBusy(true);
+    setArchiveError("");
     try {
-      await deactivateProgram(row._backendProgramId);
+      await deactivateProgram(archiveTarget._backendProgramId);
+      setArchiveTarget(null);
       setRefreshToken((v) => v + 1);
     } catch (e) {
-      window.alert(e?.message || "Archive failed.");
+      setArchiveError(e?.message || "Archive failed.");
+    } finally {
+      setArchiveBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!archiveTarget) return undefined;
+    function onKey(e) {
+      if (e.key === "Escape" && !archiveBusy) closeArchiveModal();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [archiveTarget, archiveBusy]);
 
   return (
     <>
@@ -226,7 +253,7 @@ export default function RecruiterMyListingsPage({ currentUser }) {
                       <button
                         type="button"
                         className="button button-secondary rml-btn-compact"
-                        onClick={() => onArchive(row)}
+                        onClick={() => openArchiveModal(row)}
                       >
                         Archive
                       </button>
@@ -243,6 +270,53 @@ export default function RecruiterMyListingsPage({ currentUser }) {
         Supplemental PDFs and notes live under{" "}
         <Link to="/recruiter/postings">Application details</Link>.
       </p>
+
+      {archiveTarget ? (
+        <div
+          className="rin-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rml-archive-title"
+          onClick={closeArchiveModal}
+        >
+          <div
+            className="rin-modal-panel confirm-modal-panel"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="rml-archive-title" className="rin-modal-title">
+              Archive this listing?
+            </h2>
+            <p className="rin-modal-sub">
+              <strong>{archiveTarget.programName}</strong> will be hidden from applicants.
+              Existing applications are preserved and remain visible in your inbox.
+              You can re-open the listing later from Supabase.
+            </p>
+            {archiveError ? (
+              <p className="rin-assign-error" role="alert">
+                {archiveError}
+              </p>
+            ) : null}
+            <div className="rin-modal-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={closeArchiveModal}
+                disabled={archiveBusy}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button"
+                onClick={confirmArchive}
+                disabled={archiveBusy}
+              >
+                {archiveBusy ? "Archiving…" : "Archive"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
