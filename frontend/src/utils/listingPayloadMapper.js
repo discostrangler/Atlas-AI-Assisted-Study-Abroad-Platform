@@ -186,17 +186,63 @@ export function formToListingDetails(form) {
 }
 
 /**
+ * "TOEFL 100+ / IELTS 7.0+" → { toefl: "100", ielts: "7.0" } (empty strings when
+ * the corresponding part isn't present). Used to back-fill the form from the
+ * legacy `Program.english_requirement` scalar.
+ */
+export function parseEnglishRequirement(raw) {
+  const s = String(raw ?? "");
+  const toefl = s.match(/TOEFL\s*([\d.]+)/i);
+  const ielts = s.match(/IELTS\s*([\d.]+)/i);
+  return {
+    toefl: toefl ? toefl[1] : "",
+    ielts: ielts ? ielts[1] : "",
+  };
+}
+
+/**
+ * "2 years" / "2-6" / "18 months" → { years, months } strings. Anything we
+ * can't read returns "".
+ */
+export function parseProgramDuration(raw) {
+  const s = String(raw ?? "").trim().toLowerCase();
+  if (!s) return { years: "", months: "" };
+
+  // Backend legacy format: "Y-M" (e.g. "2-0").
+  const hyphen = s.match(/^(\d+)\s*-\s*(\d+)$/);
+  if (hyphen) return { years: hyphen[1], months: hyphen[2] };
+
+  const y = s.match(/(\d+(?:\.\d+)?)\s*year/);
+  const m = s.match(/(\d+)\s*month/);
+  return {
+    years: y ? y[1] : "",
+    months: m ? m[1] : "",
+  };
+}
+
+/**
  * Inverse of {@link formToListingDetails}: back-fill a listing form from a
- * backend `Program` row. Scalar fields (title, degree, intake) come from the
- * dedicated columns; everything else comes from `listing_details`.
+ * backend `Program` row. Scalar columns (title, degree, intake, deadline,
+ * min_gpa, english_requirement, …) are used first so programs that were created
+ * before the rich `listing_details` shape still open with real values — the
+ * editor never greets the user with a fully blank form.
  */
 export function programToForm(program, base = {}) {
   const details = (program && program.listing_details) || {};
   const intake = program?.intake_term ? String(program.intake_term) : "";
+
+  const normalizedDegree =
+    normalizeDegreeLevel(program?.degree_level) ||
+    program?.degree_level ||
+    base.degreeLevel ||
+    "";
+
+  const parsedEnglish = parseEnglishRequirement(program?.english_requirement);
+
   return {
     ...base,
     programTitle: program?.name ?? base.programTitle ?? "",
-    degreeLevel: program?.degree_level ?? base.degreeLevel ?? "",
+    degreeLevel: normalizedDegree,
     entryTerm: intake || base.entryTerm || "",
     listingStatus: details.listingStatus ?? (program?.is_active ? "live" : "draft"),
     country: program?.country ?? base.country ?? "",
@@ -216,10 +262,10 @@ export function programToForm(program, base = {}) {
     minGpa: program?.min_gpa != null ? String(program.min_gpa) : (base.minGpa ?? ""),
     greGeneral: details.greGeneral ?? "",
     greSubject: details.greSubject ?? "",
-    toeflMin: details.toeflMin ?? "",
-    ieltsMin: details.ieltsMin ?? "",
+    toeflMin: details.toeflMin ?? parsedEnglish.toefl,
+    ieltsMin: details.ieltsMin ?? parsedEnglish.ielts,
     englishExemption: details.englishExemption ?? "",
-    deadlinesText: details.deadlinesText ?? "",
+    deadlinesText: details.deadlinesText ?? (program?.deadline ? `Final deadline: ${program.deadline}` : ""),
     documentsSectionText: details.documentsSectionText ?? "",
     questionsSectionText: details.questionsSectionText ?? "",
     rubricResearch: details.rubricResearch ?? 30,
@@ -229,7 +275,7 @@ export function programToForm(program, base = {}) {
     rubricTests: details.rubricTests ?? 15,
     feeAmount: details.feeAmount ?? "",
     feeWaiver: details.feeWaiver ?? "",
-    funding: details.funding ?? "",
+    funding: details.funding ?? (program?.scholarship ? "Scholarship available" : ""),
     stipend: details.stipend ?? "",
     visibilityLabel: details.visibilityLabel ?? "",
     contactEmail: details.contactEmail ?? "",

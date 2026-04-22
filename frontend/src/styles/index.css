@@ -5243,6 +5243,75 @@ a.button {
   color: #b91c1c;
 }
 
+.rin-reviewer-cell {
+  display: inline-block;
+  max-width: 14rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.85rem;
+  color: #111827;
+}
+
+.rin-reviewer-cell--unassigned {
+  color: #b91c1c;
+  font-style: italic;
+  font-weight: 600;
+}
+
+.rin-assign-rowlist {
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  max-height: 10rem;
+  overflow-y: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fafafa;
+  font-size: 0.85rem;
+}
+
+.rin-assign-rowlist li {
+  padding: 0.25rem 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rin-assign-rowlist li + li {
+  border-top: 1px dashed #e5e7eb;
+}
+
+.rin-assign-rowlist-sub {
+  color: #6b7280;
+  font-size: 0.78rem;
+}
+
+.rin-assign-error {
+  color: #b91c1c;
+  font-size: 0.85rem;
+  margin: 0.5rem 0 0;
+}
+
+.rin-assign-results {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.75rem;
+  max-height: 10rem;
+  overflow-y: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fafafa;
+  font-size: 0.82rem;
+}
+
+.rin-assign-result--ok {
+  color: #065f46;
+}
+
+.rin-assign-result--err {
+  color: #b91c1c;
+}
+
 .rin-status-badge {
   display: inline-block;
   padding: 0.15rem 0.45rem;

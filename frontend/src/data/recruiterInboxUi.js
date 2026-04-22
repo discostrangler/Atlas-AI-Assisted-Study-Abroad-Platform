@@ -75,6 +75,7 @@ export const DEGREE_BADGE_LABELS = {
  * @property {string} submittedAt
  * @property {number} lorReceived
  * @property {number} lorRequired
+ * @property {{id:number, full_name:string, email:string}|null} [reviewer]
  * @property {string|null} reviewerLine
  * @property {string|null} offerLine
  * @property {number|null} waitlistRank
