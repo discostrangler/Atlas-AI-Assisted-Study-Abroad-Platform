@@ -32,6 +32,19 @@ class Settings(BaseSettings):
     # Auth (env: DEMO_USER_ID) - placeholder until Kanthimathi's implementation
     demo_user_id: int = 1
 
+    # JWT settings
+    secret_key: str = "change-me-in-production"
+    algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
+
+    @field_validator("secret_key")
+    @classmethod
+    def validate_secret_key(cls, v: str, info):
+        env = info.data.get("app_env", "development")
+        if env == "production" and (len(v) < 32 or v == "change-me-in-production"):
+            raise ValueError("SECRET_KEY must be at least 32 chars in production")
+        return v
+
     # Storage
     storage_backend: Literal["local", "supabase"] = "local"
     upload_dir: Path = Path("uploads").resolve()

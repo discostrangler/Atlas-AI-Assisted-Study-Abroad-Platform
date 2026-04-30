@@ -1,29 +1,53 @@
 from __future__ import annotations
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, HTTPException
+from fastapi.security import OAuth2PasswordBearer
+from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.db import get_db
 from app.models.user import User
 
 
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+
+
 async def get_current_user(
     session: AsyncSession = Depends(get_db),
-    x_demo_user_id: int | None = Header(default=None),
+    token: str = Depends(oauth2_scheme),
 ) -> User:
     """
-    Temporary mock current user dependency.
+    Get the current authenticated user from JWT token.
 
-    Reads user ID from request header:
-    X-Demo-User-Id: <int>
+    Extracts user ID from JWT "sub" claim and validates user exists and is active.
     """
 
-    if x_demo_user_id is None:
-        raise HTTPException(status_code=401, detail="Missing X-Demo-User-Id header")
+    credentials_exception = HTTPException(
+        status_code=401,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
-    user = await session.get(User, x_demo_user_id)
+    try:
+        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            raise credentials_exception
+    except JWTError:
+        raise credentials_exception
 
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    user = await session.get(User, int(user_id))
+
+    if user is None or not user.is_active:
+        raise credentials_exception
 
     return user
+
+
+def require_role(*allowed_roles: str):
+    async def checker(current_user: User = Depends(get_current_user)) -> User:
+        if current_user.role not in allowed_roles:
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
+        return current_user
+    return checker

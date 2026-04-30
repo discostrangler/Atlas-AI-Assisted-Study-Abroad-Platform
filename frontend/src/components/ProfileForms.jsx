@@ -22,7 +22,7 @@ export function createStudentFormState() {
     citizenship: "",
     current_education: "",
     target_country: "",
-    target_degrees: [],
+    target_degrees: "",
   };
 }
 

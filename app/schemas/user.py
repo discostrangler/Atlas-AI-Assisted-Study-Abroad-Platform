@@ -10,6 +10,29 @@ from app.schemas.profile import (
 )
 
 
+class UserRegisterRequest(BaseModel):
+    email: str
+    password: str
+    full_name: str
+    role: str
+
+
+class UserLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class UserRegisterResponse(BaseModel):
+    id: int
+    email: str
+    role: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
 class UserResponse(BaseModel):
     id: int
     email: str

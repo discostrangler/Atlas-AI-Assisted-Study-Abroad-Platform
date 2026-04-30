@@ -10,6 +10,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 
 from app.planning_service import (
     PlanningConfigError,
@@ -587,6 +590,21 @@ def _app_error_handler(request: Request, exc: AppError) -> JSONResponse:
 
 
 app = FastAPI(title=APP_NAME, lifespan=lifespan)
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    if request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+    return response
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -596,8 +614,8 @@ app.add_middleware(
         "http://localhost:5174",
     ],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
 app.add_exception_handler(NotFoundError, _app_error_handler)
 app.add_exception_handler(AppError, _app_error_handler)
@@ -606,10 +624,12 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 # Include Track Application routes
 from app.routers import track
+from app.routers.auth import router as auth_router
 
 app.include_router(track.router)
 app.include_router(onboarding_router)
 app.include_router(users_router)
+app.include_router(auth_router, prefix="/auth")
 
 
 class PlanningRequest(BaseModel):

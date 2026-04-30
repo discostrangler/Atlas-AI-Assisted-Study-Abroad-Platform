@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
+from app.dependencies.current_user import require_role
 from app.schemas.onboarding import (
     RecruiterOnboardingRequest,
     StudentOnboardingRequest,
@@ -25,7 +26,7 @@ async def student_onboarding(
     return await create_student_onboarding(session, data)
 
 
-@router.post("/recruiter", response_model=UserWithProfileResponse)
+@router.post("/recruiter", response_model=UserWithProfileResponse, dependencies=[Depends(require_role("recruiter"))])
 async def recruiter_onboarding(
     data: RecruiterOnboardingRequest,
     session: AsyncSession = Depends(get_db),
