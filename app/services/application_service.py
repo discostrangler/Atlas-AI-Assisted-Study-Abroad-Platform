@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -29,8 +30,16 @@ async def list_applications(session: AsyncSession, user_id: int) -> list[Applica
 
 async def get_application(
     session: AsyncSession, application_id: int, user_id: int
-) -> Application | None:
+) -> Application:
     """Get a single application with milestones and tasks. Syncs milestone status from tasks."""
+    result = await session.execute(select(Application).where(Application.id == application_id))
+    app = result.scalar_one_or_none()
+    if app is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    if app.user_id != user_id:
+        raise HTTPException(status_code=403, detail="Not found")
+
+    # Load with options
     result = await session.execute(
         select(Application)
         .options(
@@ -38,15 +47,14 @@ async def get_application(
             selectinload(Application.milestones).selectinload(Milestone.tasks),
             selectinload(Application.document_mappings),
         )
-        .where(Application.id == application_id, Application.user_id == user_id)
+        .where(Application.id == application_id)
     )
-    app = result.scalar_one_or_none()
-    if app:
-        for m in app.milestones:
-            new_status = _compute_milestone_status(m)
-            if m.status != new_status:
-                m.status = new_status
-        await session.flush()
+    app = result.scalar_one()
+    for m in app.milestones:
+        new_status = _compute_milestone_status(m)
+        if m.status != new_status:
+            m.status = new_status
+    await session.flush()
     return app
 
 
@@ -98,18 +106,18 @@ async def create_application(
 
 async def update_application_status(
     session: AsyncSession, application_id: int, user_id: int, status: ApplicationStatus
-) -> Application | None:
+) -> Application:
     """Update application status."""
-    result = await session.execute(
-        select(Application).where(
-            Application.id == application_id, Application.user_id == user_id
-        )
-    )
+    result = await session.execute(select(Application).where(Application.id == application_id))
     app = result.scalar_one_or_none()
-    if app:
-        app.status = status
-        await session.flush()
-        await session.refresh(app)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    if app.user_id != user_id:
+        raise HTTPException(status_code=403, detail="Not found")
+
+    app.status = status
+    await session.flush()
+    await session.refresh(app)
     return app
 
 
@@ -126,23 +134,35 @@ def _compute_milestone_status(milestone: Milestone) -> MilestoneStatus:
     return MilestoneStatus.IN_PROGRESS
 
 
-async def toggle_task(session: AsyncSession, task_id: int, user_id: int) -> Task | None:
+async def toggle_task(session: AsyncSession, task_id: int, user_id: int) -> Task:
     """Toggle task completion. Auto-updates parent milestone status."""
+    result = await session.execute(select(Task).where(Task.id == task_id))
+    t = result.scalar_one_or_none()
+    if t is None:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    # Check ownership
+    app_result = await session.execute(
+        select(Application).where(Application.id == t.milestone.application_id)
+    )
+    app = app_result.scalar_one()
+    if app.user_id != user_id:
+        raise HTTPException(status_code=403, detail="Not found")
+
+    # Load with options
     result = await session.execute(
         select(Task)
-        .join(Milestone)
-        .join(Application)
-        .where(Task.id == task_id, Application.user_id == user_id)
         .options(selectinload(Task.milestone).selectinload(Milestone.tasks))
+        .where(Task.id == task_id)
     )
-    t = result.scalar_one_or_none()
-    if t:
-        t.completed = not t.completed
-        t.completed_at = datetime.utcnow() if t.completed else None
-        await session.flush()
-        m = t.milestone
-        m.status = _compute_milestone_status(m)
-        await session.flush()
+    t = result.scalar_one()
+
+    t.completed = not t.completed
+    t.completed_at = datetime.utcnow() if t.completed else None
+    await session.flush()
+    m = t.milestone
+    m.status = _compute_milestone_status(m)
+    await session.flush()
     return t
 
 

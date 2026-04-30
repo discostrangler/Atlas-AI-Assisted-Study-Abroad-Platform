@@ -10,6 +10,8 @@ from app.schemas.application import ApplicationCreate, ApplicationStatusUpdate
 from app.schemas.document import DocumentMap
 
 from app.api.deps import get_current_user_id
+from app.dependencies.current_user import get_current_user
+from app.models.user import User
 from app.core.config import settings
 from app.core.exceptions import NotFoundError, ValidationError
 from app.db import get_db
@@ -41,6 +43,7 @@ from app.services.document_service import (
     get_application_documents,
     get_document_with_versions,
     list_documents,
+    validate_upload,
     map_document_to_application,
     unmap_document_from_application,
 )
@@ -61,11 +64,11 @@ async def shortlist_redirect():
 async def discovery_page(
     request: Request,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Discovery page: browse programs and add to shortlist."""
     programs = await list_programs(session)
-    shortlisted = await list_shortlisted_programs(session, user_id)
+    shortlisted = await list_shortlisted_programs(session, current_user.id)
     shortlisted_ids = {p.id for p in shortlisted}
     page = PAGES["discovery"]
     nav = build_nav()
@@ -88,12 +91,12 @@ async def discovery_page(
 async def applications_page(
     request: Request,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Applications page: shortlist (not started) + applications (started)."""
-    applications = await list_applications(session, user_id)
-    shortlisted = await list_programs_for_new_application(session, user_id)
-    available_to_add = await list_programs_not_in_shortlist(session, user_id)
+    applications = await list_applications(session, current_user.id)
+    shortlisted = await list_programs_for_new_application(session, current_user.id)
+    available_to_add = await list_programs_not_in_shortlist(session, current_user.id)
     page = PAGES["applications"]
     nav = build_nav()
     return templates.TemplateResponse(
@@ -117,15 +120,13 @@ async def timeline_page(
     request: Request,
     app: int | None = None,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Timeline with milestones and tasks for an application."""
-    applications = await list_applications(session, user_id)
+    applications = await list_applications(session, current_user.id)
     selected_app = None
     if app:
-        selected_app = await get_application(session, app, user_id)
-        if not selected_app:
-            raise NotFoundError("Application", app)
+        selected_app = await get_application(session, app, current_user.id)
     page = PAGES["timeline"]
     nav = build_nav()
     return templates.TemplateResponse(
@@ -147,11 +148,11 @@ async def timeline_page(
 async def documents_page(
     request: Request,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Documents with version history and application mapping."""
-    documents = await list_documents(session, user_id)
-    applications = await list_applications(session, user_id)
+    documents = await list_documents(session, current_user.id)
+    applications = await list_applications(session, current_user.id)
     page = PAGES["documents"]
     nav = build_nav()
     return templates.TemplateResponse(
@@ -174,13 +175,11 @@ async def application_documents_fragment(
     request: Request,
     app_id: int,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Fragment: document mappings for an application."""
-    app = await get_application(session, app_id, user_id)
-    if not app:
-        raise NotFoundError("Application", app_id)
-    mappings = await get_application_documents(session, app_id, user_id)
+    app = await get_application(session, app_id, current_user.id)
+    mappings = await get_application_documents(session, app_id, current_user.id)
     return templates.TemplateResponse(
         request,
         "partials/app_documents.html",
@@ -195,10 +194,10 @@ async def application_documents_fragment(
 async def api_timeline_overview(
     app: int | None = None,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """JSON overview for React Timeline page: applications list and optionally selected app with milestones/tasks."""
-    applications = await list_applications(session, user_id)
+    applications = await list_applications(session, current_user.id)
     apps_json = [
         {
             "id": a.id,
@@ -214,18 +213,17 @@ async def api_timeline_overview(
     ]
     selected = None
     if app:
-        sel = await get_application(session, app, user_id)
-        if sel:
-            selected = {
-                "id": sel.id,
-                "status": sel.status.value,
-                "program": {
-                    "id": sel.program.id,
-                    "name": sel.program.name,
-                    "university": sel.program.university,
-                    "country": sel.program.country,
-                },
-                "milestones": [
+        sel = await get_application(session, app, current_user.id)
+        selected = {
+            "id": sel.id,
+            "status": sel.status.value,
+            "program": {
+                "id": sel.program.id,
+                "name": sel.program.name,
+                "university": sel.program.university,
+                "country": sel.program.country,
+            },
+            "milestones": [
                     {
                         "id": m.id,
                         "name": m.name,
@@ -245,13 +243,11 @@ async def api_timeline_overview(
 async def api_application_documents(
     app_id: int,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Documents for a specific application. Each application has its own documents."""
-    app = await get_application(session, app_id, user_id)
-    if not app:
-        raise NotFoundError("Application", app_id)
-    mappings = await get_application_documents(session, app_id, user_id)
+    app = await get_application(session, app_id, current_user.id)
+    mappings = await get_application_documents(session, app_id, current_user.id)
     docs_json = []
     for m in mappings:
         doc = m.document
@@ -300,21 +296,19 @@ async def api_upload_document_to_application(
     user_id: int = Depends(get_current_user_id),
 ):
     """Create a document and map it to this application in one step."""
-    app = await get_application(session, app_id, user_id)
-    if not app:
-        raise NotFoundError("Application", app_id)
+    app = await get_application(session, app_id, current_user.id)
     safe_type = doc_type.lower().strip() or "other"
-    content = await file.read()
+    sanitized_filename, content = await validate_upload(file)
     stored = await get_storage_backend().upload(
-        user_id=user_id,
+        user_id=current_user.id,
         category=safe_type,
-        file_name=file.filename,
+        file_name=sanitized_filename,
         content=content,
         mime_type=file.content_type,
     )
     doc = await create_document(
         session,
-        user_id,
+        current_user.id,
         safe_type,
         stored.file_path,
         stored.file_name,
@@ -325,7 +319,7 @@ async def api_upload_document_to_application(
         stored.mime_type,
     )
     m = await map_document_to_application(
-        session, app_id, doc.id, user_id, requirement_type or None
+        session, app_id, doc.id, current_user.id, requirement_type or None
     )
     if not m:
         raise ValidationError("Failed to map document to application")
@@ -335,12 +329,12 @@ async def api_upload_document_to_application(
 @router.get("/api/applications/overview")
 async def api_applications_overview(
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """JSON overview for React Applications page: shortlisted, available_to_add, applications."""
-    shortlisted = await list_programs_for_new_application(session, user_id)
-    available_to_add = await list_programs_not_in_shortlist(session, user_id)
-    applications = await list_applications(session, user_id)
+    shortlisted = await list_programs_for_new_application(session, current_user.id)
+    available_to_add = await list_programs_not_in_shortlist(session, current_user.id)
+    applications = await list_applications(session, current_user.id)
     return {
         "shortlisted": [
             {
@@ -383,7 +377,7 @@ async def api_add_shortlist(
     user_id: int = Depends(get_current_user_id),
 ):
     """Add program to shortlist."""
-    ok = await add_to_shortlist(session, user_id, body.program_id)
+    ok = await add_to_shortlist(session, current_user.id, body.program_id)
     if not ok:
         raise ValidationError("Already in shortlist")
     return {"ok": True}
@@ -393,10 +387,10 @@ async def api_add_shortlist(
 async def api_remove_shortlist(
     program_id: int,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Remove program from shortlist."""
-    ok = await remove_from_shortlist(session, user_id, program_id)
+    ok = await remove_from_shortlist(session, current_user.id, program_id)
     if not ok:
         raise NotFoundError("Shortlist entry", program_id)
     return {"ok": True}
@@ -406,10 +400,10 @@ async def api_remove_shortlist(
 async def api_create_application(
     body: ApplicationCreate,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Create a new application from a program."""
-    app = await create_application(session, user_id, body.program_id)
+    app = await create_application(session, current_user.id, body.program_id)
     return {"id": app.id, "status": app.status.value}
 
 
@@ -418,16 +412,14 @@ async def api_update_status(
     app_id: int,
     body: ApplicationStatusUpdate,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Update application status."""
     from app.models.application import ApplicationStatus
 
     app = await update_application_status(
-        session, app_id, user_id, ApplicationStatus(body.status.value)
+        session, app_id, current_user.id, ApplicationStatus(body.status.value)
     )
-    if not app:
-        raise NotFoundError("Application", app_id)
     return {"id": app.id, "status": app.status.value}
 
 
@@ -435,12 +427,10 @@ async def api_update_status(
 async def api_toggle_task(
     task_id: int,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Toggle task completion."""
-    t = await toggle_task(session, task_id, user_id)
-    if not t:
-        raise NotFoundError("Task", task_id)
+    t = await toggle_task(session, task_id, current_user.id)
     # Milestone status is auto-derived; include for UI update
     m = t.milestone
     return {
@@ -457,21 +447,21 @@ async def api_create_document(
     file: UploadFile = ...,
     label: str | None = Form(None),
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Create document with initial version (file upload)."""
     safe_type = doc_type.lower().strip() or "other"
-    content = await file.read()
+    sanitized_filename, content = await validate_upload(file)
     stored = await get_storage_backend().upload(
-        user_id=user_id,
+        user_id=current_user.id,
         category=safe_type,
-        file_name=file.filename,
+        file_name=sanitized_filename,
         content=content,
         mime_type=file.content_type,
     )
     doc = await create_document(
         session,
-        user_id,
+        current_user.id,
         safe_type,
         stored.file_path,
         stored.file_name,
@@ -490,24 +480,22 @@ async def api_add_version(
     file: UploadFile = ...,
     notes: str | None = Form(None),
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Add a new version to a document."""
-    doc = await get_document_with_versions(session, doc_id, user_id)
-    if not doc:
-        raise NotFoundError("Document", doc_id)
-    content = await file.read()
+    doc = await get_document_with_versions(session, doc_id, current_user.id)
+    sanitized_filename, content = await validate_upload(file)
     stored = await get_storage_backend().upload(
-        user_id=user_id,
+        user_id=current_user.id,
         category=doc.doc_type,
-        file_name=file.filename or f"v{len(doc.versions)+1}",
+        file_name=sanitized_filename,
         content=content,
         mime_type=file.content_type,
     )
     v = await add_document_version(
         session,
         doc_id,
-        user_id,
+        current_user.id,
         stored.file_path,
         stored.file_name,
         stored.file_size,
@@ -524,12 +512,12 @@ async def api_delete_version(
     doc_id: int,
     version_id: int,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Delete a specific version. Cannot delete the last version."""
-    ok = await delete_document_version(session, doc_id, version_id, user_id)
+    ok = await delete_document_version(session, doc_id, version_id, current_user.id)
     if not ok:
-        raise ValidationError("Version not found or cannot delete the last version")
+        raise ValidationError("Cannot delete the last version")
     return {"ok": True}
 
 
@@ -554,10 +542,8 @@ async def api_unmap_document(
     app_id: int,
     mapping_id: int,
     session: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_user),
 ):
     """Remove document mapping from application."""
-    ok = await unmap_document_from_application(session, mapping_id, user_id)
-    if not ok:
-        raise NotFoundError("Document mapping", mapping_id)
+    await unmap_document_from_application(session, mapping_id, current_user.id)
     return {"ok": True}

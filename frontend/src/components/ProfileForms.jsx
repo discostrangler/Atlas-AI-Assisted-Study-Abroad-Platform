@@ -22,7 +22,7 @@ export function createStudentFormState() {
     citizenship: "",
     current_education: "",
     target_country: "",
-    target_degrees: [],
+    target_degrees: "",
   };
 }
 
@@ -110,6 +110,7 @@ export function StudentForm({ form, onChange, onToggleDegree, suffix = "" }) {
           ))}
         </select>
       </label>
+      
 
       <label>
         Current education

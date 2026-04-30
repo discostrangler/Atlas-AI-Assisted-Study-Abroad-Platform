@@ -21,10 +21,14 @@ export async function fetchJson(path, options = {}) {
     ...options,
   });
 
+  
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.detail || data.message || `Request failed ${response.status}`);
-  }
+  const data = await response.json().catch(() => ({}));
+  const detail = Array.isArray(data.detail)
+    ? data.detail.map(e => e.msg).join(", ")
+    : data.detail || data.message || `Request failed ${response.status}`;
+  throw new Error(detail);
+}
 
   if (response.status === 204) {
     return null;

@@ -1,4 +1,5 @@
 .DS_Store
+# Local environment variables should never be committed.
 .env
 .env.*
 __pycache__/

@@ -20,3 +20,7 @@ python-multipart>=0.0.9
 sqlalchemy>=2.0
 supabase>=2.15
 uvicorn[standard]>=0.35
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+python-magic>=0.4.27
+slowapi>=0.1.4
