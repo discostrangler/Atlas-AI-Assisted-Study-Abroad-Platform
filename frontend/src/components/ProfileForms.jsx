@@ -110,6 +110,7 @@ export function StudentForm({ form, onChange, onToggleDegree, suffix = "" }) {
           ))}
         </select>
       </label>
+      
 
       <label>
         Current education
