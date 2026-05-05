@@ -309,6 +309,14 @@ def api_admin_onboarding(request):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
 
+    # Admin accounts are privileged; only an existing admin (or Django
+    # superuser) can mint another one. The bootstrap admin is created
+    # automatically by `_ensure_bootstrap_admin`, so this path never needs to
+    # be reachable anonymously.
+    _admin, gate_error = _require_admin_access(request)
+    if gate_error:
+        return gate_error
+
     body = _json_body(request)
     role_error = _validate_role(UserRole.ADMIN, body.get("role"))
     if role_error:
@@ -346,7 +354,8 @@ def api_admin_onboarding(request):
     except IntegrityError:
         return JsonResponse({"detail": "Unable to create user"}, status=400)
 
-    _set_session_user(request, user.id)
+    # Do NOT swap the requesting admin's session over to the freshly created
+    # admin — the inviting admin should stay signed in.
     account = AccountProfile.objects.select_related("user").get(user=user)
     return JsonResponse(_serialize_user(user, account), status=201)
 
