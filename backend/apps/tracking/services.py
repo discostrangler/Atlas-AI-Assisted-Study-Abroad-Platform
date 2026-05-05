@@ -180,16 +180,25 @@ def update_application_status(user, application_id: int, status: str):
     return application
 
 
-def set_application_recruiter_decision(application_id: int, decision: str) -> Application | None:
-    """Recruiter-only: set final outcome and move application into decision status."""
+def set_application_recruiter_decision(
+    application_id: int,
+    decision: str,
+    reviewer=None,
+) -> Application | None:
+    """Set final outcome + status; if reviewer is given, assign it in the same write."""
     if decision not in DecisionOutcome.values:
         raise ValueError(f"Invalid decision: {decision}")
-    application = Application.objects.filter(id=application_id).first()
-    if not application:
-        return None
-    application.status = ApplicationStatus.DECISION
-    application.decision_outcome = decision
-    application.save(update_fields=["status", "decision_outcome", "updated_at"])
+    with transaction.atomic():
+        application = Application.objects.filter(id=application_id).first()
+        if not application:
+            return None
+        application.status = ApplicationStatus.DECISION
+        application.decision_outcome = decision
+        update_fields = ["status", "decision_outcome", "updated_at"]
+        if reviewer is not None:
+            application.reviewer = reviewer
+            update_fields.append("reviewer")
+        application.save(update_fields=update_fields)
     return application
 
 

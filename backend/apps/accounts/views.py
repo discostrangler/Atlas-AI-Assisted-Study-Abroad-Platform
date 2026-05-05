@@ -592,6 +592,11 @@ def api_login(request):
     user = account.user
     password_claimed = False
     if not user.has_usable_password():
+        if not getattr(settings, "ALLOW_FIRST_LOGIN_CLAIM", False):
+            return JsonResponse(
+                {"detail": "This account cannot be signed into. Contact an administrator."},
+                status=401,
+            )
         # First-time claim: legacy row (no password was ever set). Persist the
         # supplied password now so every future login has to match it.
         user.set_password(password)

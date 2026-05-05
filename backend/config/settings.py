@@ -79,6 +79,7 @@ APP_NAME = "Atlas Abroad"
 APP_TAGLINE = "Intelligent Study-Abroad Planning & Tracking Platform"
 DEMO_USER_ID = int(os.getenv("DEMO_USER_ID", "1"))
 FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", "http://127.0.0.1:5173")
+ALLOW_FIRST_LOGIN_CLAIM = os.getenv("ALLOW_FIRST_LOGIN_CLAIM", "false").lower() == "true"
 UPLOAD_ROOT = _path_from_env(os.getenv("UPLOAD_DIR"), default=REPO_ROOT / "uploads", root=REPO_ROOT)
 UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
 
