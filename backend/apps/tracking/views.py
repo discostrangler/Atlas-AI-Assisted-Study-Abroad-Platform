@@ -14,7 +14,11 @@ from apps.accounts.auth import require_authenticated_account, require_role
 from apps.accounts.models import UserRole
 from config.page_data import APP_NAME, APP_TAGLINE, PAGES, build_nav
 
-from .ai_common import TrackingAssistantConfigError, TrackingAssistantGenerationError
+from .ai_common import (
+    TrackingAssistantConfigError,
+    TrackingAssistantGenerationError,
+    friendly_ai_generation_error,
+)
 from .compare_ai import ask_compare_assistant
 from .discovery_ai import ask_discovery_summary, rank_discovery_programs
 from .models import ApplicationStatus, MilestoneStatus, Program
@@ -305,7 +309,8 @@ def api_discovery_summary(request):
     except TrackingAssistantConfigError as error:
         return JsonResponse({"detail": str(error)}, status=503)
     except TrackingAssistantGenerationError as error:
-        return JsonResponse({"detail": str(error)}, status=502)
+        detail, status = friendly_ai_generation_error(error)
+        return JsonResponse({"detail": detail}, status=status)
 
 
 @csrf_exempt
@@ -331,7 +336,8 @@ def api_discovery_rank(request):
     except TrackingAssistantConfigError as error:
         return JsonResponse({"detail": str(error)}, status=503)
     except TrackingAssistantGenerationError as error:
-        return JsonResponse({"detail": str(error)}, status=502)
+        detail, status = friendly_ai_generation_error(error)
+        return JsonResponse({"detail": detail}, status=status)
 
 
 @csrf_exempt
@@ -358,7 +364,8 @@ def api_compare_assistant(request):
     except TrackingAssistantConfigError as error:
         return JsonResponse({"detail": str(error)}, status=503)
     except TrackingAssistantGenerationError as error:
-        return JsonResponse({"detail": str(error)}, status=502)
+        detail, status = friendly_ai_generation_error(error)
+        return JsonResponse({"detail": detail}, status=status)
 
 
 def api_applications_overview(request):

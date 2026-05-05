@@ -16,6 +16,27 @@ class TrackingAssistantGenerationError(RuntimeError):
     pass
 
 
+_UPSTREAM_BUSY_MARKERS = (
+    "UNAVAILABLE",
+    "RESOURCE_EXHAUSTED",
+    "high demand",
+    "overloaded",
+    "rate limit",
+    " 429",
+    " 503",
+)
+
+
+def friendly_ai_generation_error(error: Exception) -> tuple[str, int]:
+    text = str(error)
+    if any(marker in text for marker in _UPSTREAM_BUSY_MARKERS):
+        return (
+            "The AI assistant is temporarily busy. Please try again in a moment.",
+            503,
+        )
+    return (text, 502)
+
+
 def gemini_model_name() -> str:
     return os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 

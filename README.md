@@ -6,9 +6,8 @@ This repository contains the **Intelligent Study-Abroad Planning & Tracking Plat
 
 - `SQLite` for local development (PostgreSQL for production)
 - AI planning via Gemini API
-- `Django` for the Python backend in the dedicated `backend/` folder
-- `React` and `Vite` for the frontend in `frontend/`
-- `Django templates` for server-rendered tracking pages and utility pages
+- `Django` serves the JSON API in `backend/` (no server-rendered pages — all UI lives in the SPA)
+- `React` and `Vite` for the single-page frontend in `frontend/`; the Vite dev server proxies `/api/*` to Django on port 8000
 - `Gemini` for AI-backed planning generation
 - `gunicorn` for deployment
 
@@ -81,12 +80,17 @@ npm run dev
 
 6. Open `http://127.0.0.1:5173`
 
-Useful local URLs:
+Useful local URLs (all rendered by the SPA — Django only serves `/api/*` and `/healthz`):
 
-- Frontend: `http://127.0.0.1:5173`
-- Planning page: `http://127.0.0.1:5173/planning`
+- Frontend root: `http://127.0.0.1:5173/`
+- Discovery: `http://127.0.0.1:5173/discovery`
+- Applications: `http://127.0.0.1:5173/applications`
+- Planning: `http://127.0.0.1:5173/planning`
+- Profile: `http://127.0.0.1:5173/profile`
+- Recruiter inbox: `http://127.0.0.1:5173/inbox`
 - Django health check: `http://127.0.0.1:8000/healthz`
-- Django tracking pages: `http://127.0.0.1:8000/tabs/applications`
+
+In production the login endpoint refuses to sign in seeded accounts that ship with no usable password (e.g. `admin@atlas.local`). For local dev, set `ALLOW_FIRST_LOGIN_CLAIM=true` to opt back into the original "first login claims a password" behavior.
 
 ## AI planning setup
 
@@ -121,7 +125,21 @@ Recommended next backend additions:
 
 ## Current scope
 
-The Django backend and React frontend now run as separate app surfaces. Tracking pages are server-rendered in Django, while the planning workflow lives in React and talks to Django-served `/api/planning/*` endpoints.
+Django and the React SPA run as separate processes. Django exposes only the JSON API (`/api/*`) and `/healthz`; the Vite SPA owns all frontend routing (Overview, Discovery, Applications, Timeline, Documents, Planning, Recruiter, Admin) and calls the Django API through the dev-server proxy.
+
+## Demo data seeder
+
+To populate the recruiter inbox + student pipeline with realistic state:
+
+```bash
+python backend/manage.py seed_demo_interactions --recruiter-email <recruiter@example.com>
+```
+
+This creates two demo programs, seven `@atlas.demo` students, and eleven applications spanning every pipeline status. The shared password for all seeded users is `demopass123`.
+
+Re-running the command is **idempotent on row counts** — programs/students/applications/users are reused via `get_or_create`, so no duplicates appear. However it is **refresh-based on field values**: each run resets the seeded applications' `status`, `decision_outcome`, `internal_notes`, `reviewer`, `applicant_snapshot`, and that recruiter's rubric rows back to the canonical seed values. Any recruiter edits made through the UI on those seeded apps will be overwritten on the next seed.
+
+Pass `--reset` to delete the `@atlas.demo` users (and their applications) before re-seeding.
 
 ## FastAPI + Supabase bootstrap
 

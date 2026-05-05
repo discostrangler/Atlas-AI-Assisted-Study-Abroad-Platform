@@ -7,6 +7,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from apps.accounts.auth import require_role
 from apps.accounts.models import UserRole
+from apps.tracking.ai_common import friendly_ai_generation_error
 from .services import (
     PlanningConfigError,
     PlanningGenerationError,
@@ -50,7 +51,8 @@ def generate_plan(request):
     except PlanningConfigError as error:
         return JsonResponse({"detail": str(error)}, status=503)
     except PlanningGenerationError as error:
-        return JsonResponse({"detail": str(error)}, status=502)
+        detail, status = friendly_ai_generation_error(error)
+        return JsonResponse({"detail": detail}, status=status)
     except KeyError as error:
         return JsonResponse({"detail": f"Planning resource not found: {error.args[0]}"}, status=404)
 
@@ -101,7 +103,8 @@ def export_plan(request):
     except PlanningConfigError as error:
         return JsonResponse({"detail": str(error)}, status=503)
     except PlanningGenerationError as error:
-        return JsonResponse({"detail": str(error)}, status=502)
+        detail, status = friendly_ai_generation_error(error)
+        return JsonResponse({"detail": detail}, status=status)
     except KeyError as error:
         return JsonResponse({"detail": f"Planning resource not found: {error.args[0]}"}, status=404)
     response = HttpResponse(ical_payload, content_type="text/calendar; charset=utf-8")
@@ -132,6 +135,7 @@ def planning_assistant(request):
     except PlanningConfigError as error:
         return JsonResponse({"detail": str(error)}, status=503)
     except PlanningGenerationError as error:
-        return JsonResponse({"detail": str(error)}, status=502)
+        detail, status = friendly_ai_generation_error(error)
+        return JsonResponse({"detail": detail}, status=status)
     except KeyError as error:
         return JsonResponse({"detail": f"Planning resource not found: {error.args[0]}"}, status=404)

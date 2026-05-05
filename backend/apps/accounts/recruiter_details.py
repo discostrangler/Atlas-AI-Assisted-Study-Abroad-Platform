@@ -19,7 +19,7 @@ from .services.recruiter_application_detail import (
 
 @csrf_exempt
 def api_recruiter_application_details(request):
-    account, err = require_role(request, UserRole.RECRUITER)
+    account, err = require_role(request, UserRole.RECRUITER, UserRole.ADMIN)
     if err:
         return err
 
@@ -41,7 +41,7 @@ def api_recruiter_application_details(request):
 
 @csrf_exempt
 def api_recruiter_application_detail_item(request, posting_id: int):
-    account, err = require_role(request, UserRole.RECRUITER)
+    account, err = require_role(request, UserRole.RECRUITER, UserRole.ADMIN)
     if err:
         return err
 
