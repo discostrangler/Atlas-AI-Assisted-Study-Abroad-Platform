@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import PageHero from "../components/PageHero";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
@@ -227,6 +227,15 @@ export default function PlanningPage() {
   const [assistantMessages, setAssistantMessages] = useState([]);
   const [assistantQuestion, setAssistantQuestion] = useState("");
   const [assistantState, setAssistantState] = useState("idle");
+  const [expandedPlanItemId, setExpandedPlanItemId] = useState(null);
+  const assistantThreadRef = useRef(null);
+
+  useEffect(() => {
+    const node = assistantThreadRef.current;
+    if (node) {
+      node.scrollTop = node.scrollHeight;
+    }
+  }, [assistantMessages, assistantState]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -835,61 +844,76 @@ export default function PlanningPage() {
                     </div>
 
                     <div className="timeline-list">
-                      {draftDisplayedPlanItems.map((item) => (
-                        <article key={item.id} className="timeline-item timeline-item-editable">
-                          <div className="timeline-date">
-                            <strong>{item.planned_date_display}</strong>
-                            <span className="status-chip" data-tone={item.state}>
-                              {item.state}
-                            </span>
-                          </div>
-                          <div className="timeline-copy timeline-copy-editable">
-                            <div className="plan-edit-grid">
-                              <label>
-                                Title
-                                <textarea
-                                  className="text-input plan-title-input"
-                                  value={item.title}
-                                  rows={2}
-                                  onChange={(event) => handlePlanItemChange(item.id, "title", event.target.value)}
-                                />
-                              </label>
-                            </div>
+                      {draftDisplayedPlanItems.map((item) => {
+                        const isExpanded = expandedPlanItemId === item.id;
+                        return (
+                          <article
+                            key={item.id}
+                            className={isExpanded ? "timeline-item timeline-item-editable timeline-item-expanded" : "timeline-item timeline-item-compact"}
+                          >
+                            <button
+                              type="button"
+                              className="timeline-item-summary"
+                              aria-expanded={isExpanded}
+                              onClick={() => setExpandedPlanItemId(isExpanded ? null : item.id)}
+                            >
+                              <span className="timeline-summary-date">{item.planned_date_display}</span>
+                              <span className="timeline-summary-title">{item.title || "Untitled action"}</span>
+                              <span className="status-chip" data-tone={item.state}>
+                                {item.state}
+                              </span>
+                              <span className="timeline-summary-chevron" aria-hidden="true">{isExpanded ? "▾" : "▸"}</span>
+                            </button>
+                            {isExpanded ? (
+                              <div className="timeline-copy timeline-copy-editable">
+                                <div className="plan-edit-grid">
+                                  <label>
+                                    Title
+                                    <textarea
+                                      className="text-input plan-title-input"
+                                      value={item.title}
+                                      rows={2}
+                                      onChange={(event) => handlePlanItemChange(item.id, "title", event.target.value)}
+                                    />
+                                  </label>
+                                </div>
 
-                            <div className="plan-item-meta-row">
-                              <span className="pill pill-muted plan-category-pill">{item.category}</span>
-                              <label className="plan-date-field">
-                                Planned date
-                                <input
-                                  className="text-input"
-                                  type="date"
-                                  value={item.planned_date}
-                                  onChange={(event) => handlePlanItemChange(item.id, "planned_date", event.target.value)}
-                                />
-                              </label>
-                            </div>
+                                <div className="plan-item-meta-row">
+                                  <span className="pill pill-muted plan-category-pill">{item.category}</span>
+                                  <label className="plan-date-field">
+                                    Planned date
+                                    <input
+                                      className="text-input"
+                                      type="date"
+                                      value={item.planned_date}
+                                      onChange={(event) => handlePlanItemChange(item.id, "planned_date", event.target.value)}
+                                    />
+                                  </label>
+                                </div>
 
-                            <label className="plan-edit-block">
-                              Note
-                              <textarea
-                                value={item.note}
-                                onChange={(event) => handlePlanItemChange(item.id, "note", event.target.value)}
-                              />
-                            </label>
+                                <label className="plan-edit-block">
+                                  Note
+                                  <textarea
+                                    value={item.note}
+                                    onChange={(event) => handlePlanItemChange(item.id, "note", event.target.value)}
+                                  />
+                                </label>
 
-                            <div className="plan-item-footer">
-                              <span className="planner-muted">{item.deadline_reference}</span>
-                              <button
-                                type="button"
-                                className="button button-secondary plan-item-delete"
-                                onClick={() => handleRemovePlanItem(item.id)}
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                      ))}
+                                <div className="plan-item-footer">
+                                  <span className="planner-muted">{item.deadline_reference}</span>
+                                  <button
+                                    type="button"
+                                    className="button button-secondary plan-item-delete"
+                                    onClick={() => handleRemovePlanItem(item.id)}
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
+                            ) : null}
+                          </article>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -899,7 +923,7 @@ export default function PlanningPage() {
                       <span className="planner-muted">Ask about the current plan or request direct changes</span>
                     </div>
                     <div className="planner-assistant">
-                      <div className="planner-assistant-thread">
+                      <div className="planner-assistant-thread" ref={assistantThreadRef}>
                         {assistantMessages.length === 0 ? (
                           <div className="planner-empty planner-empty-compact">
                             <h3>Assistant ready after generation</h3>

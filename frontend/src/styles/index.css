@@ -1758,8 +1758,68 @@ a.button {
   align-items: flex-start;
 }
 
+.timeline-item-compact {
+  padding: 0;
+  flex-direction: column;
+  gap: 0;
+}
+
+.timeline-item-expanded {
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+}
+
+.timeline-item-summary {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) 1fr max-content max-content;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+  padding: 0.7rem 1rem;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  border-radius: inherit;
+}
+
+.timeline-item-summary:hover {
+  background: rgba(109, 40, 217, 0.06);
+}
+
+.timeline-item-expanded .timeline-item-summary {
+  border-bottom: 1px solid var(--border);
+  border-radius: 22px 22px 0 0;
+}
+
+.timeline-summary-date {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.timeline-summary-title {
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.timeline-summary-chevron {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  width: 1.1rem;
+  text-align: center;
+}
+
 .timeline-copy-editable {
   flex: 1 1 auto;
+  padding: 1rem;
 }
 
 .plan-edit-grid {
@@ -2105,6 +2165,20 @@ a.button {
   .plan-edit-grid {
     grid-template-columns: 1fr;
   }
+
+  .timeline-item-summary {
+    grid-template-columns: 1fr max-content;
+    grid-template-areas:
+      "date chevron"
+      "title chevron"
+      "chip chevron";
+    row-gap: 0.35rem;
+  }
+
+  .timeline-summary-date { grid-area: date; }
+  .timeline-summary-title { grid-area: title; white-space: normal; }
+  .timeline-item-summary .status-chip { grid-area: chip; justify-self: start; }
+  .timeline-summary-chevron { grid-area: chevron; align-self: center; }
 
   .assistant-chip-row {
     flex-direction: column;
