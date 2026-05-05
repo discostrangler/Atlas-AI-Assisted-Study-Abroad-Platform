@@ -23,6 +23,11 @@ from app.services.user_service import get_user_by_email
 router = APIRouter()
 
 
+# Roles that are safe to self-register. Privileged roles (admin) must be
+# provisioned out-of-band (CLI / DB seed) or by an existing admin.
+SELF_SIGNUP_ROLES = {"student", "recruiter"}
+
+
 @limiter.limit("5/minute")
 @router.post("/register", response_model=UserRegisterResponse)
 async def register(
@@ -30,28 +35,34 @@ async def register(
     request_obj: Request,
     session: AsyncSession = Depends(get_db),
 ) -> UserRegisterResponse:
-    # Validate email
     try:
         validate_email(request.email)
     except EmailNotValidError:
         raise HTTPException(status_code=422, detail="Invalid email format")
 
-    # Validate password length
     if len(request.password) < 8:
         raise HTTPException(status_code=422, detail="Password must be at least 8 characters")
 
-    # Check if user already exists
+    # Hard-stop privilege escalation: nobody self-signs-up as admin via this
+    # public endpoint. Anything outside the allowed set is also rejected so
+    # we don't accidentally accept future privileged roles.
+    role = (request.role or "").strip().lower()
+    if role not in SELF_SIGNUP_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="This role cannot be self-registered. Contact an administrator.",
+        )
+
     existing_user = await get_user_by_email(session, request.email)
     if existing_user:
         raise HTTPException(status_code=409, detail="Email already registered")
 
-    # Hash password and create user
     password_hash = hash_password(request.password)
     new_user = User(
         email=request.email.lower().strip(),
         password_hash=password_hash,
         full_name=request.full_name,
-        role=request.role,
+        role=role,
     )
     session.add(new_user)
     await session.commit()

@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  createAdminOnboarding,
   createRecruiterOnboarding,
   createStudentOnboarding,
   getCurrentProfile,
@@ -15,15 +14,6 @@ import {
   StudentForm,
 } from "../components/ProfileForms";
 
-function createAdminFormState() {
-  return {
-    email: "",
-    full_name: "",
-    password: "",
-    password_confirm: "",
-  };
-}
-
 function stripConfirm(form) {
   const { password_confirm: _ignored, ...rest } = form;
   return rest;
@@ -37,37 +27,29 @@ export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
   const [role, setRole] = useState("student");
   const [studentForm, setStudentForm] = useState(createStudentFormState());
   const [recruiterForm, setRecruiterForm] = useState(createRecruiterFormState());
-  const [adminForm, setAdminForm] = useState(createAdminFormState());
 
   const [loginMode, setLoginMode] = useState("email");
   const [loginEmail, setLoginEmail] = useState("");
   const [loginUserId, setLoginUserId] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
 
-  const onboardingForm =
-    role === "student" ? studentForm : role === "recruiter" ? recruiterForm : adminForm;
+  const onboardingForm = role === "recruiter" ? recruiterForm : studentForm;
 
   function resetSignupForms(nextRole = role) {
     setStudentForm(createStudentFormState());
     setRecruiterForm(createRecruiterFormState());
-    setAdminForm(createAdminFormState());
     setRole(nextRole);
   }
 
   function handleOnboardingChange(event) {
     const { name, value } = event.target;
 
-    if (role === "student") {
-      setStudentForm((prev) => ({ ...prev, [name]: value }));
-      return;
-    }
-
     if (role === "recruiter") {
       setRecruiterForm((prev) => ({ ...prev, [name]: value }));
       return;
     }
 
-    setAdminForm((prev) => ({ ...prev, [name]: value }));
+    setStudentForm((prev) => ({ ...prev, [name]: value }));
   }
 
   function handleStudentDegreeToggle(degree) {
@@ -96,20 +78,15 @@ export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
 
     try {
       let profile;
-      if (role === "student") {
-        profile = await createStudentOnboarding({
-          ...stripConfirm(studentForm),
-          role: "student",
-        });
-      } else if (role === "recruiter") {
+      if (role === "recruiter") {
         profile = await createRecruiterOnboarding({
           ...stripConfirm(recruiterForm),
           role: "recruiter",
         });
       } else {
-        profile = await createAdminOnboarding({
-          ...stripConfirm(adminForm),
-          role: "admin",
+        profile = await createStudentOnboarding({
+          ...stripConfirm(studentForm),
+          role: "student",
         });
       }
 
@@ -226,7 +203,6 @@ export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
                     >
                       <option value="student">student</option>
                       <option value="recruiter">recruiter</option>
-                      <option value="admin">admin</option>
                     </select>
                   </label>
 
@@ -262,13 +238,6 @@ export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
                   <div className="applications-upload-form-row profile-form-grid-tight">
                     <RecruiterForm form={recruiterForm} onChange={handleOnboardingChange} />
                   </div>
-                ) : null}
-
-                {role === "admin" ? (
-                  <section className="placeholder-note">
-                    <strong>Admin setup</strong>
-                    <p>The admin workspace is scaffolded so role-based routing exists now. Functional admin tools still need to be built.</p>
-                  </section>
                 ) : null}
 
                 <button type="submit" className="button profile-action-button">
