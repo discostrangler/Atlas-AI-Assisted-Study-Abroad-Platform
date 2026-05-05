@@ -438,6 +438,12 @@ def api_application_detail(request, app_id: int):
                 "country": application.program.country,
                 "major": application.program.major,
                 "intake_term": application.program.intake_term,
+                "deadline": application.program.deadline or "",
+                # Recruiter-authored content (essay prompts, document policy,
+                # contact info, etc.) lives on Program.listing_details JSON.
+                # Surface it here so the student application page can render
+                # the recruiter's questions instead of dropping them.
+                "listing_details": application.program.listing_details or {},
             },
             "milestones": [
                 {

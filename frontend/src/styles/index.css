@@ -2519,6 +2519,39 @@ a.button {
   margin-top: 0;
 }
 
+.application-detail-help {
+  margin: -0.4rem 0 1rem;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.application-detail-prose {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.application-detail-prose--pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.application-detail-meta-list {
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.application-detail-meta-list a {
+  color: var(--accent, #6d28d9);
+}
+
 .application-detail-card {
   padding: 1.5rem 1.75rem;
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(248, 245, 255, 0.85));

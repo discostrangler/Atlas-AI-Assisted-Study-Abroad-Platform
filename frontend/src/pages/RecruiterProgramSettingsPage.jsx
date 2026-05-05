@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import RecruiterApplicationDetailsSection from "../components/RecruiterApplicationDetailsSection";
 import { fetchRecruiterImportUrl } from "../api/recruiterApi";
 import { createProgram, getProgramDetail, updateProgram } from "../api/trackingApi";
+import { COUNTRIES } from "../data/countries";
 import { emptyListingForm } from "../data/listingFormDefaults";
 import { parseListingFromFreeText } from "../utils/listingTextParse";
 import { buildProgramPayload, programToForm } from "../utils/listingPayloadMapper";
@@ -387,12 +388,29 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
               </label>
               <label className="rps-field">
                 Country
-                <input
+                <select
                   className="rps-input"
-                  value={form.country}
+                  value={
+                    COUNTRIES.some((c) => c.name === form.country)
+                      ? form.country
+                      : form.country
+                        ? form.country
+                        : ""
+                  }
                   onChange={setField("country")}
-                  placeholder="e.g. USA"
-                />
+                >
+                  <option value="">Select a country…</option>
+                  {COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                  {form.country && !COUNTRIES.some((c) => c.name === form.country) ? (
+                    <option value={form.country}>
+                      {form.country} (legacy value)
+                    </option>
+                  ) : null}
+                </select>
               </label>
               <label className="rps-field">
                 City

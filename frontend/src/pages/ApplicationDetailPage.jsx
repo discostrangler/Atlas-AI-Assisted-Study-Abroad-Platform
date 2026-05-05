@@ -81,6 +81,13 @@ export default function ApplicationDetailPage() {
   }
 
   const { program, status, notes, documents_count, decision_outcome: decisionOutcome } = data;
+  const listing = program?.listing_details || {};
+  const programDescription = listing.programDescription || "";
+  const questionsText = listing.questionsSectionText || "";
+  const documentsText = listing.documentsSectionText || "";
+  const deadlinesText = listing.deadlinesText || "";
+  const contactEmail = listing.contactEmail || "";
+  const websiteUrl = listing.websiteUrl || "";
 
   return (
     <>
@@ -153,6 +160,76 @@ export default function ApplicationDetailPage() {
             )}
           </div>
         </section>
+
+        {programDescription ? (
+          <section className="application-detail-section">
+            <h2 className="application-detail-heading">About this program</h2>
+            <div className="application-detail-card">
+              <p className="application-detail-prose">{programDescription}</p>
+              {(websiteUrl || contactEmail) && (
+                <ul className="application-detail-meta-list">
+                  {websiteUrl ? (
+                    <li>
+                      <strong>Website:</strong>{" "}
+                      <a href={websiteUrl} target="_blank" rel="noreferrer">
+                        {websiteUrl}
+                      </a>
+                    </li>
+                  ) : null}
+                  {contactEmail ? (
+                    <li>
+                      <strong>Contact:</strong>{" "}
+                      <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
+                    </li>
+                  ) : null}
+                </ul>
+              )}
+            </div>
+          </section>
+        ) : null}
+
+        {deadlinesText ? (
+          <section className="application-detail-section">
+            <h2 className="application-detail-heading">Deadlines</h2>
+            <div className="application-detail-card">
+              <p className="application-detail-prose application-detail-prose--pre">
+                {deadlinesText}
+              </p>
+            </div>
+          </section>
+        ) : null}
+
+        {questionsText ? (
+          <section className="application-detail-section">
+            <h2 className="application-detail-heading">
+              Program-specific questions
+            </h2>
+            <p className="application-detail-help">
+              These prompts come directly from the program. Address each one in
+              your application materials.
+            </p>
+            <div className="application-detail-card">
+              <p className="application-detail-prose application-detail-prose--pre">
+                {questionsText}
+              </p>
+            </div>
+          </section>
+        ) : null}
+
+        {documentsText ? (
+          <section className="application-detail-section">
+            <h2 className="application-detail-heading">Required documents</h2>
+            <p className="application-detail-help">
+              Upload these on the Documents tab and confirm each requirement is
+              attached before submitting.
+            </p>
+            <div className="application-detail-card">
+              <p className="application-detail-prose application-detail-prose--pre">
+                {documentsText}
+              </p>
+            </div>
+          </section>
+        ) : null}
       </div>
     </>
   );
