@@ -17,7 +17,7 @@ export async function fetchJson(path, options = {}) {
       "Content-Type": "application/json",
       ...(options.headers || {}),
     },
-    credentials: "same-origin",
+    credentials: "include",
     ...options,
   });
 
@@ -39,7 +39,7 @@ export async function fetchJson(path, options = {}) {
 
 export async function fetchForm(path, options) {
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    credentials: "same-origin",
+    credentials: "include",
     ...options,
   });
   const data = await response.json().catch(() => ({}));
