@@ -247,7 +247,7 @@ def api_student_onboarding(request):
 
     _set_session_user(request, user.id)
     account = AccountProfile.objects.select_related("student_profile", "user").get(user=user)
-    return JsonResponse(_serialize_user(user, account), status=201)
+    return JsonResponse(_attach_session_token(_serialize_user(user, account), request), status=201)
 
 
 @csrf_exempt
@@ -301,7 +301,7 @@ def api_recruiter_onboarding(request):
 
     _set_session_user(request, user.id)
     account = AccountProfile.objects.select_related("recruiter_profile", "user").get(user=user)
-    return JsonResponse(_serialize_user(user, account), status=201)
+    return JsonResponse(_attach_session_token(_serialize_user(user, account), request), status=201)
 
 
 @csrf_exempt
@@ -348,7 +348,7 @@ def api_admin_onboarding(request):
 
     _set_session_user(request, user.id)
     account = AccountProfile.objects.select_related("user").get(user=user)
-    return JsonResponse(_serialize_user(user, account), status=201)
+    return JsonResponse(_attach_session_token(_serialize_user(user, account), request), status=201)
 
 
 def _get_account_by_user_id(user_id: int) -> AccountProfile | None:
@@ -385,6 +385,13 @@ def _clear_session_user(request):
     if SESSION_USER_KEY in request.session:
         del request.session[SESSION_USER_KEY]
         request.session.modified = True
+
+
+def _attach_session_token(payload: dict, request) -> dict:
+    if request.session.session_key is None:
+        request.session.save()
+    payload["session_token"] = request.session.session_key
+    return payload
 
 
 def _account_from_session(request) -> AccountProfile | None:
@@ -602,11 +609,14 @@ def api_login(request):
 
     _set_session_user(request, user.id)
     return JsonResponse(
-        {
-            "logged_in": True,
-            "user_id": user.id,
-            "password_set": password_claimed,
-        }
+        _attach_session_token(
+            {
+                "logged_in": True,
+                "user_id": user.id,
+                "password_set": password_claimed,
+            },
+            request,
+        )
     )
 
 

@@ -1,38 +1,39 @@
-import { fetchForm, fetchJson } from "./httpClient";
+import { clearSessionToken, fetchForm, fetchJson, setSessionToken } from "./httpClient";
 
-export function createStudentOnboarding(payload) {
-  return fetchJson("/api/onboarding/student", {
+async function postWithSession(path, payload) {
+  const data = await fetchJson(path, {
     method: "POST",
     body: JSON.stringify(payload),
   });
+  if (data && data.session_token) setSessionToken(data.session_token);
+  return data;
+}
+
+export function createStudentOnboarding(payload) {
+  return postWithSession("/api/onboarding/student", payload);
 }
 
 export function createRecruiterOnboarding(payload) {
-  return fetchJson("/api/onboarding/recruiter", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  return postWithSession("/api/onboarding/recruiter", payload);
 }
 
 export function createAdminOnboarding(payload) {
-  return fetchJson("/api/onboarding/admin", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  return postWithSession("/api/onboarding/admin", payload);
 }
 
 export function login(payload) {
-  return fetchJson("/api/auth/login", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  return postWithSession("/api/auth/login", payload);
 }
 
-export function logout() {
-  return fetchJson("/api/auth/logout", {
-    method: "POST",
-    body: JSON.stringify({}),
-  });
+export async function logout() {
+  try {
+    return await fetchJson("/api/auth/logout", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  } finally {
+    clearSessionToken();
+  }
 }
 
 export function getCurrentProfile() {
