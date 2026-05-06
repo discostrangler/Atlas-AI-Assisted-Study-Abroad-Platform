@@ -1,16 +1,20 @@
-import { useEffect, useState } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { getCurrentProfile, logout } from "./api/profileApi";
 import { addToShortlist, getApplicationsOverview, getPrograms, removeFromShortlist } from "./api/trackingApi";
 import MainLayout from "./layouts/MainLayout";
 import AccessDeniedPage from "./pages/AccessDeniedPage";
 import AdminUsersPage from "./pages/AdminUsersPage";
+import AlertsPage from "./pages/AlertsPage";
 import ApplicationDetailPage from "./pages/ApplicationDetailPage";
 import ApplicationsPage from "./pages/ApplicationsPage";
 import AuthPage from "./pages/AuthPage";
+import CalendarSyncPage from "./pages/CalendarSyncPage";
 import ComparePage from "./pages/ComparePage";
+import CostComparisonPage from "./pages/CostComparisonPage";
 import DashboardPage from "./pages/DashboardPage";
 import DiscoveryPage from "./pages/DiscoveryPage";
+import OfferComparisonPage from "./pages/OfferComparisonPage";
 import PlaceholderWorkspacePage from "./pages/PlaceholderWorkspacePage";
 import PlanningPage from "./pages/PlanningPage";
 import ProfilePage from "./pages/ProfilePage";
@@ -22,9 +26,18 @@ import RecruiterInboxPage from "./pages/RecruiterInboxPage";
 import RecruiterMyListingsPage from "./pages/RecruiterMyListingsPage";
 import RecruiterProgramSettingsPage from "./pages/RecruiterProgramSettingsPage";
 import RecruiterSettingsPage from "./pages/RecruiterSettingsPage";
+import RequirementTemplatesPage from "./pages/RequirementTemplatesPage";
 import ShortlistPage from "./pages/ShortlistPage";
 
 const THEME_STORAGE_KEY = "atlas-theme";
+
+function getInitialTheme() {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) || "bright";
+  } catch {
+    return "bright";
+  }
+}
 
 function degreeKey(value) {
   return String(value || "").toLowerCase().replace(/[^a-z]/g, "");
@@ -143,18 +156,11 @@ function SessionScreen({ title, summary }) {
   );
 }
 
-/**
- * Route lists are UX/navigation guards only. Real enforcement is on the API (e.g. recruiter endpoints use
- * `require_role`); a crafted URL must not grant data access without a valid session and role.
- */
 function blockedPathsForRole(role) {
   if (role === "student") {
     return [
-      "/university-profile",
-      "/programs",
-      "/change-history",
-      "/applicants",
       "/users",
+      "/programs",
       "/templates",
       "/governance",
       "/analytics",
@@ -167,7 +173,25 @@ function blockedPathsForRole(role) {
   }
 
   if (role === "recruiter") {
-    return ["/discovery", "/shortlist", "/compare", "/applications", "/applications/:appId", "/timeline", "/documents", "/planning", "/profile", "/users", "/templates", "/governance", "/analytics"];
+    return [
+      "/discovery",
+      "/shortlist",
+      "/compare",
+      "/applications",
+      "/applications/:appId",
+      "/timeline",
+      "/documents",
+      "/planning",
+      "/alerts",
+      "/offers",
+      "/cost",
+      "/calendar",
+      "/profile",
+      "/users",
+      "/templates",
+      "/governance",
+      "/analytics",
+    ];
   }
 
   return [
@@ -179,11 +203,10 @@ function blockedPathsForRole(role) {
     "/timeline",
     "/documents",
     "/planning",
-    "/profile",
-    "/university-profile",
-    "/programs",
-    "/change-history",
-    "/applicants",
+    "/alerts",
+    "/offers",
+    "/cost",
+    "/calendar",
     "/listings",
     "/inbox",
     "/inbox/:applicationId",
@@ -192,10 +215,29 @@ function blockedPathsForRole(role) {
   ];
 }
 
-function studentRoutes(currentUser, studentPrograms, shortlistedIds, comparedIds, onToggleShortlist, onToggleCompare) {
-  const shortlistedPrograms = studentPrograms.filter((program) => shortlistedIds.includes(program.id));
-  const comparedPrograms = shortlistedPrograms.filter((program) => comparedIds.includes(program.id));
+function pathIsBlocked(pathname, blockedPaths) {
+  return blockedPaths.some((blockedPath) => {
+    if (blockedPath.includes("/:")) {
+      const basePath = blockedPath.split("/:")[0];
+      return pathname === basePath || pathname.startsWith(`${basePath}/`);
+    }
+    return pathname === blockedPath;
+  });
+}
 
+function createStudentRoutes({
+  currentUser,
+  shortlistedPrograms,
+  comparedPrograms,
+  studentPrograms,
+  studentShortlistedIds,
+  comparedIds,
+  onToggleShortlist,
+  onToggleCompare,
+  availableToAdd,
+  onProfileChange,
+  onLogout,
+}) {
   return [
     {
       path: "/",
@@ -209,7 +251,7 @@ function studentRoutes(currentUser, studentPrograms, shortlistedIds, comparedIds
         <DiscoveryPage
           currentUser={currentUser}
           programs={studentPrograms}
-          shortlistedIds={shortlistedIds}
+          shortlistedIds={studentShortlistedIds}
           comparedIds={comparedIds}
           onToggleShortlist={onToggleShortlist}
           onToggleCompare={onToggleCompare}
@@ -236,7 +278,13 @@ function studentRoutes(currentUser, studentPrograms, shortlistedIds, comparedIds
     {
       path: "/applications",
       label: "Applications",
-      element: <ApplicationsPage shortlistedPrograms={shortlistedPrograms} />,
+      element: (
+        <ApplicationsPage
+          shortlistedPrograms={shortlistedPrograms}
+          availableToAdd={availableToAdd}
+          onToggleShortlist={onToggleShortlist}
+        />
+      ),
     },
     {
       path: "/planning",
@@ -244,14 +292,34 @@ function studentRoutes(currentUser, studentPrograms, shortlistedIds, comparedIds
       element: <PlanningPage />,
     },
     {
+      path: "/alerts",
+      label: "Alerts",
+      element: <AlertsPage />,
+    },
+    {
+      path: "/offers",
+      label: "Offers",
+      element: <OfferComparisonPage />,
+    },
+    {
+      path: "/cost",
+      label: "Cost",
+      element: <CostComparisonPage />,
+    },
+    {
+      path: "/calendar",
+      label: "Calendar",
+      element: <CalendarSyncPage />,
+    },
+    {
       path: "/profile",
       label: "Profile",
-      element: <ProfilePage profile={currentUser} onProfileChange={() => {}} onLogout={() => {}} />,
+      element: <ProfilePage profile={currentUser} onProfileChange={onProfileChange} onLogout={onLogout} />,
     },
   ];
 }
 
-function recruiterRoutes(currentUser, handleLogout, setTheme, setCurrentUser, theme) {
+function createRecruiterRoutes({ currentUser, onProfileChange, onLogout, theme, onToggleTheme }) {
   return [
     {
       path: "/",
@@ -286,32 +354,22 @@ function recruiterRoutes(currentUser, handleLogout, setTheme, setCurrentUser, th
       element: (
         <ProfilePage
           profile={currentUser}
-          onProfileChange={setCurrentUser}
-          onLogout={handleLogout}
+          onProfileChange={onProfileChange}
+          onLogout={onLogout}
           theme={theme}
-          onToggleTheme={() => setTheme((currentTheme) => (currentTheme === "bright" ? "dark" : "bright"))}
+          onToggleTheme={onToggleTheme}
         />
       ),
     },
   ];
 }
 
-function adminRoutes(currentUser, handleLogout, setCurrentUser) {
+function createAdminRoutes({ currentUser, onProfileChange, onLogout }) {
   return [
     {
       path: "/",
       label: "Home",
-      element: (
-        <PlaceholderWorkspacePage
-          eyebrow="Admin Home"
-          title="Admin workspace"
-          summary="Manage users and the global program catalog."
-          highlights={[
-            { title: "Users", text: "Edit account status, role, and identity data." },
-            { title: "Programs", text: "Edit and deactivate any program." },
-          ]}
-        />
-      ),
+      element: <Navigate to="/users" replace />,
     },
     {
       path: "/users",
@@ -324,96 +382,140 @@ function adminRoutes(currentUser, handleLogout, setCurrentUser) {
       element: <ProgramsPage role="admin" />,
     },
     {
+      path: "/templates",
+      label: "Templates",
+      element: <RequirementTemplatesPage />,
+    },
+    {
       path: "/profile",
       label: "Profile",
-      element: <ProfilePage profile={currentUser} onProfileChange={setCurrentUser} onLogout={handleLogout} />,
+      element: <ProfilePage profile={currentUser} onProfileChange={onProfileChange} onLogout={onLogout} />,
     },
   ];
 }
 
 export default function App() {
-  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || "bright");
+  const location = useLocation();
+  const [theme, setTheme] = useState(getInitialTheme);
   const [authState, setAuthState] = useState("loading");
   const [currentUser, setCurrentUser] = useState(null);
-  const [studentDataState, setStudentDataState] = useState("idle");
   const [studentPrograms, setStudentPrograms] = useState([]);
   const [studentShortlistedIds, setStudentShortlistedIds] = useState([]);
+  const [availableToAdd, setAvailableToAdd] = useState([]);
   const [comparedIds, setComparedIds] = useState([]);
+  const [studentDataState, setStudentDataState] = useState("idle");
   const [studentError, setStudentError] = useState("");
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {}
   }, [theme]);
 
   useEffect(() => {
-    let active = true;
+    let ignore = false;
 
-    async function restoreSession() {
+    async function loadSession() {
+      setAuthState("loading");
       try {
         const profile = await getCurrentProfile();
-        if (!active) return;
-        setCurrentUser(profile);
+        if (!ignore) {
+          setCurrentUser(profile);
+        }
       } catch {
-        if (!active) return;
-        setCurrentUser(null);
+        if (!ignore) {
+          setCurrentUser(null);
+        }
       } finally {
-        if (active) {
+        if (!ignore) {
           setAuthState("ready");
         }
       }
     }
 
-    restoreSession();
+    loadSession();
 
     return () => {
-      active = false;
+      ignore = true;
     };
   }, []);
 
-  useEffect(() => {
-    if (currentUser?.role !== "student") {
-      setStudentPrograms([]);
-      setStudentShortlistedIds([]);
-      setComparedIds([]);
-      setStudentDataState("idle");
-      setStudentError("");
+  async function refreshStudentData({ silent = false } = {}) {
+    if (!currentUser || currentUser.role !== "student") {
       return;
     }
 
-    let active = true;
-
-    async function refreshStudentData() {
+    if (!silent) {
       setStudentDataState("loading");
-      setStudentError("");
+    }
+    setStudentError("");
 
-      try {
-        const [programData, overview] = await Promise.all([getPrograms(), getApplicationsOverview()]);
-        if (!active) return;
+    try {
+      const [programPayload, overviewPayload] = await Promise.all([getPrograms(), getApplicationsOverview()]);
+      const normalizedPrograms = (programPayload.programs || []).map((apiProgram) =>
+        normalizeProgram(apiProgram, currentUser),
+      );
+      const shortlistIds = (overviewPayload.shortlisted || []).map((program) => program.id);
 
-        const programs = (programData.programs || []).map((apiProgram) => normalizeProgram(apiProgram, currentUser));
-        const shortlisted = overview.shortlisted || [];
-        const shortlistedIds = shortlisted.map((program) => program.id);
+      setStudentPrograms(normalizedPrograms);
+      setStudentShortlistedIds(shortlistIds);
+      setAvailableToAdd(overviewPayload.available_to_add || []);
+      setComparedIds((currentComparedIds) =>
+        currentComparedIds.filter((programId) => shortlistIds.includes(programId)).slice(0, 4),
+      );
+      setStudentDataState("ready");
+    } catch (error) {
+      setStudentError(error.message || "Failed to load student data.");
+      setStudentDataState("error");
+    }
+  }
 
-        setStudentPrograms(programs);
-        setStudentShortlistedIds(shortlistedIds);
-        setComparedIds((current) => current.filter((id) => shortlistedIds.includes(id)).slice(0, 4));
-        setStudentDataState("ready");
-      } catch (error) {
-        if (!active) return;
-        setStudentError(error.message || "Failed to load student data.");
-        setStudentDataState("error");
-      }
+  useEffect(() => {
+    if (currentUser?.role === "student") {
+      refreshStudentData();
+      return;
     }
 
-    refreshStudentData();
+    setStudentPrograms([]);
+    setStudentShortlistedIds([]);
+    setAvailableToAdd([]);
+    setComparedIds([]);
+    setStudentDataState("idle");
+    setStudentError("");
+  }, [currentUser?.id, currentUser?.role]);
 
-    return () => {
-      active = false;
-    };
-  }, [currentUser]);
+  async function toggleShortlist(programId) {
+    if (!currentUser || currentUser.role !== "student") {
+      return;
+    }
 
-  async function handleAuthenticated(profile) {
+    try {
+      if (studentShortlistedIds.includes(programId)) {
+        await removeFromShortlist(programId);
+      } else {
+        await addToShortlist(programId);
+      }
+      await refreshStudentData({ silent: true });
+    } catch (error) {
+      setStudentError(error.message || "Unable to update shortlist.");
+      setStudentDataState("error");
+    }
+  }
+
+  function toggleCompare(programId) {
+    setComparedIds((currentComparedIds) => {
+      if (currentComparedIds.includes(programId)) {
+        return currentComparedIds.filter((id) => id !== programId);
+      }
+      if (currentComparedIds.length >= 4) {
+        return currentComparedIds;
+      }
+      return [...currentComparedIds, programId];
+    });
+  }
+
+  function handleAuthenticated(profile) {
     setCurrentUser(profile);
     setAuthState("ready");
   }
@@ -421,47 +523,77 @@ export default function App() {
   async function handleLogout() {
     try {
       await logout();
-    } catch {
-      // Clear local UI state even if the server session is already gone.
-    }
+    } catch {}
 
     setCurrentUser(null);
     setStudentPrograms([]);
     setStudentShortlistedIds([]);
+    setAvailableToAdd([]);
     setComparedIds([]);
     setStudentDataState("idle");
     setStudentError("");
   }
 
-  async function handleToggleShortlist(programId) {
-    if (currentUser?.role !== "student") return;
+  const toggleTheme = () => setTheme((currentTheme) => (currentTheme === "bright" ? "dark" : "bright"));
 
-    try {
-      if (studentShortlistedIds.includes(programId)) {
-        await removeFromShortlist(programId);
-        setStudentShortlistedIds((current) => current.filter((id) => id !== programId));
-        setComparedIds((current) => current.filter((id) => id !== programId));
-      } else {
-        await addToShortlist(programId);
-        setStudentShortlistedIds((current) => [...current, programId]);
-      }
-    } catch (error) {
-      setStudentError(error.message || "Failed to update shortlist.");
-      setStudentDataState("error");
+  const shortlistedPrograms = useMemo(
+    () => studentPrograms.filter((program) => studentShortlistedIds.includes(program.id)),
+    [studentPrograms, studentShortlistedIds],
+  );
+
+  const comparedPrograms = useMemo(
+    () => shortlistedPrograms.filter((program) => comparedIds.includes(program.id)),
+    [shortlistedPrograms, comparedIds],
+  );
+
+  const routes = useMemo(() => {
+    if (currentUser?.role === "student") {
+      return createStudentRoutes({
+        currentUser,
+        shortlistedPrograms,
+        comparedPrograms,
+        studentPrograms,
+        studentShortlistedIds,
+        comparedIds,
+        onToggleShortlist: toggleShortlist,
+        onToggleCompare: toggleCompare,
+        availableToAdd,
+        onProfileChange: setCurrentUser,
+        onLogout: handleLogout,
+      });
     }
-  }
 
-  function handleToggleCompare(programId) {
-    setComparedIds((current) => {
-      if (current.includes(programId)) {
-        return current.filter((id) => id !== programId);
-      }
-      if (current.length >= 4) {
-        return current;
-      }
-      return [...current, programId];
+    if (currentUser?.role === "recruiter") {
+      return createRecruiterRoutes({
+        currentUser,
+        onProfileChange: setCurrentUser,
+        onLogout: handleLogout,
+        theme,
+        onToggleTheme: toggleTheme,
+      });
+    }
+
+    return createAdminRoutes({
+      currentUser,
+      onProfileChange: setCurrentUser,
+      onLogout: handleLogout,
     });
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    availableToAdd,
+    comparedIds,
+    comparedPrograms,
+    currentUser,
+    shortlistedPrograms,
+    studentPrograms,
+    studentShortlistedIds,
+    theme,
+  ]);
+
+  const shouldSendToAccessDenied =
+    currentUser && location.pathname !== "/access-denied"
+      ? pathIsBlocked(location.pathname, blockedPathsForRole(currentUser.role))
+      : false;
 
   if (authState === "loading") {
     return (
@@ -477,7 +609,7 @@ export default function App() {
       <AuthPage
         onAuthenticated={handleAuthenticated}
         theme={theme}
-        onToggleTheme={() => setTheme((currentTheme) => (currentTheme === "bright" ? "dark" : "bright"))}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -501,39 +633,18 @@ export default function App() {
     );
   }
 
-  const routes =
-    currentUser.role === "student"
-      ? studentRoutes(
-          currentUser,
-          studentPrograms,
-          studentShortlistedIds,
-          comparedIds,
-          handleToggleShortlist,
-          handleToggleCompare,
-        ).map((route) =>
-          route.path === "/profile"
-            ? {
-                ...route,
-                element: <ProfilePage profile={currentUser} onProfileChange={setCurrentUser} onLogout={handleLogout} />,
-              }
-            : route,
-        )
-      : currentUser.role === "recruiter"
-        ? recruiterRoutes(currentUser, handleLogout, setTheme, setCurrentUser, theme)
-        : adminRoutes(currentUser, handleLogout, setCurrentUser);
-
   return (
     <Routes>
       <Route
-        element={
+        element={(
           <MainLayout
             routes={routes}
             currentUser={currentUser}
             theme={theme}
-            onToggleTheme={() => setTheme((currentTheme) => (currentTheme === "bright" ? "dark" : "bright"))}
+            onToggleTheme={toggleTheme}
             onLogout={handleLogout}
           />
-        }
+        )}
       >
         {routes.map((route) => (
           <Route key={route.path} path={route.path} element={route.element} />
@@ -547,7 +658,7 @@ export default function App() {
             <Route path="/inbox/:applicationId" element={<RecruiterApplicantDetailPage />} />
           </>
         ) : null}
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to={shouldSendToAccessDenied ? "/access-denied" : "/"} replace />} />
       </Route>
     </Routes>
   );

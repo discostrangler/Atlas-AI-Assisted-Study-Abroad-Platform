@@ -1,20 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import PageHero from "../components/PageHero";
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
-
-async function fetchJson(path, options = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
-  });
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.message || data.detail || `Request failed ${response.status}`);
-  }
-  return response.json();
-}
+import { fetchJson } from "../api/httpClient";
+import { getMissingDocuments } from "../api/sprint7Api";
 
 const statusLabels = {
   not_started: "Not started",
@@ -41,6 +29,7 @@ export default function ApplicationDetailPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [docChecklist, setDocChecklist] = useState(null);
 
   useEffect(() => {
     if (!appId) return;
@@ -50,6 +39,10 @@ export default function ApplicationDetailPage() {
       .then(setData)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
+
+    getMissingDocuments(appId)
+      .then(setDocChecklist)
+      .catch(() => setDocChecklist(null));
   }, [appId]);
 
   function goToTimeline() {
@@ -153,6 +146,47 @@ export default function ApplicationDetailPage() {
             )}
           </div>
         </section>
+
+        {docChecklist && docChecklist.items?.length > 0 && (
+          <section className="application-detail-section">
+            <h2 className="application-detail-heading">Required documents</h2>
+            <div className="application-detail-card">
+              {docChecklist.missing_count > 0 ? (
+                <div className="doc-checklist-banner doc-checklist-banner-missing" role="status">
+                  <strong>{docChecklist.missing_count} required document{docChecklist.missing_count === 1 ? "" : "s"} still missing.</strong>
+                  {" Upload them from the Documents tab to complete this application."}
+                </div>
+              ) : (
+                <div className="doc-checklist-banner doc-checklist-banner-complete" role="status">
+                  <strong>All required documents are uploaded.</strong>
+                </div>
+              )}
+              <ul className="doc-checklist-list">
+                {docChecklist.items.map((item) => (
+                  <li
+                    key={item.key}
+                    className="doc-checklist-item"
+                    data-state={item.uploaded ? "uploaded" : item.required ? "missing" : "optional"}
+                  >
+                    <span className="doc-checklist-icon" aria-hidden="true">
+                      {item.uploaded ? "✓" : item.required ? "!" : "○"}
+                    </span>
+                    <span className="doc-checklist-label">{item.label}</span>
+                    {item.required && !item.uploaded && (
+                      <span className="doc-checklist-tag doc-checklist-tag-required">Required</span>
+                    )}
+                    {item.uploaded && (
+                      <span className="doc-checklist-tag doc-checklist-tag-uploaded">Uploaded</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="button button-secondary" onClick={goToDocuments}>
+                Manage documents
+              </button>
+            </div>
+          </section>
+        )}
       </div>
     </>
   );

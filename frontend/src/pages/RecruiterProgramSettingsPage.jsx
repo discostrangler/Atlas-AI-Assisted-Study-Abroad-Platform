@@ -3,9 +3,76 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import RecruiterApplicationDetailsSection from "../components/RecruiterApplicationDetailsSection";
 import { fetchRecruiterImportUrl } from "../api/recruiterApi";
 import { createProgram, getProgramDetail, updateProgram } from "../api/trackingApi";
+import { applyTemplateToListing, listRequirementTemplates } from "../api/sprint7Api";
 import { emptyListingForm } from "../data/listingFormDefaults";
 import { parseListingFromFreeText } from "../utils/listingTextParse";
 import { buildProgramPayload, programToForm } from "../utils/listingPayloadMapper";
+
+function ApplyTemplatePanel({ listingId, isNew, onApplied }) {
+  const [templates, setTemplates] = useState([]);
+  const [selected, setSelected] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    listRequirementTemplates()
+      .then((response) => setTemplates(response.templates || []))
+      .catch(() => setTemplates([]));
+  }, []);
+
+  if (isNew) {
+    return (
+      <section className="rps-panel rps-template-panel">
+        <h2 className="rps-section-title">Apply a requirement template</h2>
+        <p className="rps-help">Save the listing first, then come back to apply an admin-curated template.</p>
+      </section>
+    );
+  }
+
+  async function apply() {
+    if (!selected) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await applyTemplateToListing(Number(listingId), Number(selected));
+      setMessage(`Applied ${result.template.name} v${result.template.version}.`);
+      if (onApplied) onApplied(result);
+    } catch (e) {
+      setMessage(e.message || "Unable to apply template.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="rps-panel rps-template-panel">
+      <h2 className="rps-section-title">Apply a requirement template</h2>
+      <p className="rps-help">
+        Pin an admin template to this listing. Documents become required for every applicant; rubric criteria seed the
+        review tab. Listings stay pinned to the version you applied — admin can issue a v2 without disturbing live work.
+      </p>
+      <div className="rps-template-row">
+        <select
+          className="rps-template-select"
+          value={selected}
+          onChange={(e) => setSelected(e.target.value)}
+          disabled={templates.length === 0}
+        >
+          <option value="">Choose a template…</option>
+          {templates.map((template) => (
+            <option key={template.id} value={template.id}>
+              {template.name} v{template.version}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="button" disabled={!selected || busy} onClick={apply}>
+          {busy ? "Applying…" : "Apply"}
+        </button>
+      </div>
+      {message && <p className="rps-help" role="status">{message}</p>}
+    </section>
+  );
+}
 
 const TABS = [
   { id: "program-info", label: "Program Info" },
@@ -277,6 +344,8 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
           {loadError}
         </p>
       ) : null}
+
+      <ApplyTemplatePanel listingId={listingId} isNew={isNew} />
 
       <section className="rps-panel rps-import-panel" aria-label="Import from text">
         <h2 className="rps-section-title">Paste or upload text</h2>

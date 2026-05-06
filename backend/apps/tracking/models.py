@@ -20,6 +20,7 @@ class Program(models.Model):
     degree_level = models.CharField(max_length=50, blank=True, default="Masters")
     tuition = models.PositiveIntegerField(default=0)
     living_cost = models.PositiveIntegerField(default=0)
+    travel_cost = models.PositiveIntegerField(default=0, help_text="One-time travel/relocation cost estimate.")
     duration = models.CharField(max_length=64, blank=True)
     intake_term = models.CharField(max_length=50, blank=True)
     deadline = models.CharField(max_length=32, blank=True)
@@ -35,6 +36,15 @@ class Program(models.Model):
     # weights, documents / questions text, funding text, contact info, etc.).
     # Stored as JSON on Supabase so all editor content is persisted server-side.
     listing_details = models.JSONField(default=dict, blank=True)
+    # Set when a recruiter applies an admin RequirementTemplate to this listing.
+    # Used by the missing-documents check and to lazily import rubric criteria.
+    applied_template = models.ForeignKey(
+        "RequirementTemplate",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="applied_to_programs",
+    )
 
     class Meta:
         ordering = ["name"]
@@ -142,6 +152,12 @@ class Application(models.Model):
     # LOR list, uploaded documents, program-question answers, class rank …).
     # Recruiter detail page renders directly from this blob instead of a mock.
     applicant_snapshot = models.JSONField(default=dict, blank=True)
+    # Offer / decision-time fields populated when the recruiter issues a decision.
+    # Surfaced on the multi-offer comparison page.
+    scholarship_amount = models.PositiveIntegerField(default=0)
+    deposit_amount = models.PositiveIntegerField(default=0)
+    deposit_deadline = models.DateField(null=True, blank=True)
+    decision_date = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -219,3 +235,40 @@ class ApplicationDocument(models.Model):
         related_name="application_mappings",
     )
     requirement_type = models.CharField(max_length=100, blank=True)
+
+
+class RequirementTemplate(models.Model):
+    """Admin-curated bundle of document requirements, rubric criteria, and deadline patterns
+    that recruiters can apply to a program listing in one step. Cloning a template creates a
+    new row with the original as `parent_template`; bumping the version is just another clone
+    with version+1, so admins can iterate without breaking listings already pinned to v1."""
+
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    version = models.PositiveIntegerField(default=1)
+    is_active = models.BooleanField(default=True)
+    parent_template = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="descendants",
+    )
+    documents = models.JSONField(default=list, blank=True)
+    rubric = models.JSONField(default=list, blank=True)
+    deadlines = models.JSONField(default=list, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="requirement_templates",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "-version"]
+
+    def __str__(self) -> str:
+        return f"{self.name} v{self.version}"

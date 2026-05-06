@@ -36,21 +36,15 @@ Current implementation:
 pip install -r requirements.txt
 ```
 
-3. Apply Django migrations:
+3. Start the Django backend:
 
 ```bash
-python backend/manage.py migrate
-```
-
-4. Start the Django backend:
-
-```bash
-python manage.py seed
-```
-
-4. Start the backend:
 python backend/manage.py runserver 127.0.0.1:8000
 ```
+
+`runserver` now auto-applies pending Django migrations before boot so a fresh clone does not fail on schema drift. If you ever need to disable that behavior, run with `ATLAS_AUTO_MIGRATE=0`.
+
+In production the login endpoint refuses to sign in seeded accounts that ship with no usable password (e.g. `admin@atlas.local`). For local dev, set `ALLOW_FIRST_LOGIN_CLAIM=true` to opt back into the original "first login claims a password" behavior.
 
 Or use the run script:
 
@@ -58,27 +52,13 @@ Or use the run script:
 ./scripts/run.sh
 ```
 
-Or manually:
-
-```bash
-python manage.py runserver 127.0.0.1:8000
-```
-
-5. Start the frontend (in another terminal):
+4. Start the frontend (in another terminal):
 
 ```bash
 cd frontend && npm install && npm run dev
 ```
 
-6. Open `http://127.0.0.1:5173` (frontend proxies `/api` to backend on port 8000)
-5. Start the React frontend:
-
-```bash
-cd frontend
-npm run dev
-```
-
-6. Open `http://127.0.0.1:5173`
+5. Open `http://127.0.0.1:5173` (frontend proxies `/api` to backend on port 8000)
 
 Useful local URLs (all rendered by the SPA — Django only serves `/api/*` and `/healthz`):
 
@@ -89,8 +69,6 @@ Useful local URLs (all rendered by the SPA — Django only serves `/api/*` and `
 - Profile: `http://127.0.0.1:5173/profile`
 - Recruiter inbox: `http://127.0.0.1:5173/inbox`
 - Django health check: `http://127.0.0.1:8000/healthz`
-
-In production the login endpoint refuses to sign in seeded accounts that ship with no usable password (e.g. `admin@atlas.local`). For local dev, set `ALLOW_FIRST_LOGIN_CLAIM=true` to opt back into the original "first login claims a password" behavior.
 
 ## AI planning setup
 
@@ -104,6 +82,20 @@ export GEMINI_MODEL=gemini-2.5-flash
 ```
 
 2. Restart the Django backend after changing the variables.
+
+## Demo data seeder
+
+To populate the recruiter inbox + student pipeline with realistic state:
+
+```bash
+python backend/manage.py seed_demo_interactions --recruiter-email <recruiter@example.com>
+```
+
+This creates two demo programs, seven `@atlas.demo` students, and eleven applications spanning every pipeline status. The shared password for all seeded users is `demopass123`.
+
+Re-running the command is **idempotent on row counts** — programs/students/applications/users are reused via `get_or_create`, so no duplicates appear. However it is **refresh-based on field values**: each run resets the seeded applications' `status`, `decision_outcome`, `internal_notes`, `reviewer`, `applicant_snapshot`, and that recruiter's rubric rows back to the canonical seed values. Any recruiter edits made through the UI on those seeded apps will be overwritten on the next seed.
+
+Pass `--reset` to delete the `@atlas.demo` users (and their applications) before re-seeding.
 
 ## Azure deployment
 
@@ -126,20 +118,6 @@ Recommended next backend additions:
 ## Current scope
 
 Django and the React SPA run as separate processes. Django exposes only the JSON API (`/api/*`) and `/healthz`; the Vite SPA owns all frontend routing (Overview, Discovery, Applications, Timeline, Documents, Planning, Recruiter, Admin) and calls the Django API through the dev-server proxy.
-
-## Demo data seeder
-
-To populate the recruiter inbox + student pipeline with realistic state:
-
-```bash
-python backend/manage.py seed_demo_interactions --recruiter-email <recruiter@example.com>
-```
-
-This creates two demo programs, seven `@atlas.demo` students, and eleven applications spanning every pipeline status. The shared password for all seeded users is `demopass123`.
-
-Re-running the command is **idempotent on row counts** — programs/students/applications/users are reused via `get_or_create`, so no duplicates appear. However it is **refresh-based on field values**: each run resets the seeded applications' `status`, `decision_outcome`, `internal_notes`, `reviewer`, `applicant_snapshot`, and that recruiter's rubric rows back to the canonical seed values. Any recruiter edits made through the UI on those seeded apps will be overwritten on the next seed.
-
-Pass `--reset` to delete the `@atlas.demo` users (and their applications) before re-seeding.
 
 ## FastAPI + Supabase bootstrap
 
