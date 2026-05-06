@@ -5,31 +5,10 @@ import ConfirmModal from "../components/ConfirmModal";
 import RenameModal from "../components/RenameModal";
 import ApplicationSearchPicker from "../components/ApplicationSearchPicker";
 import { IconShortlist, IconApplications, IconTimeline, IconDocuments } from "../components/SidebarIcons";
+import { fetchJson, fetchForm } from "../api/httpClient";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
-
-async function fetchJson(path, options = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
-  });
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.message || data.detail || `Request failed ${response.status}`);
-  }
-  return response.json();
-}
-
-async function fetchFormData(path, formData, method = "POST") {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    body: formData,
-  });
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.message || data.detail || `Request failed ${response.status}`);
-  }
-  return response.json();
+function fetchFormData(path, formData, method = "POST") {
+  return fetchForm(path, { method, body: formData });
 }
 
 

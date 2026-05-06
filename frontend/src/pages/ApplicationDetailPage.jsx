@@ -1,20 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import PageHero from "../components/PageHero";
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
-
-async function fetchJson(path, options = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
-  });
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.message || data.detail || `Request failed ${response.status}`);
-  }
-  return response.json();
-}
+import { fetchJson } from "../api/httpClient";
 
 const statusLabels = {
   not_started: "Not started",
