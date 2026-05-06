@@ -167,31 +167,34 @@ def _normalize_target_degrees(values) -> tuple[list[str], str | None]:
 
 
 def _ensure_bootstrap_admin():
-    """Ensure an initial admin exists when auth_user is empty."""
-    if User.objects.exists():
-        return
-
+    """Ensure an initial admin account/profile pair exists."""
     email = "admin@atlas.local"
     full_name = "Bootstrap Admin"
     first_name, last_name = _split_name(full_name)
 
     with transaction.atomic():
-        user = User(
-            id=1,
-            username=email,
+        user, created = User.objects.get_or_create(
             email=email,
-            first_name=first_name,
-            last_name=last_name,
-            is_staff=True,
-            is_superuser=True,
-            is_active=True,
+            defaults={
+                "username": email,
+                "first_name": first_name,
+                "last_name": last_name,
+                "is_staff": True,
+                "is_superuser": True,
+                "is_active": True,
+            },
         )
-        user.set_unusable_password()
-        user.save(force_insert=True)
-        AccountProfile.objects.create(
+
+        if created:
+            user.set_unusable_password()
+            user.save(update_fields=["password"])
+
+        AccountProfile.objects.get_or_create(
             user=user,
-            role=UserRole.ADMIN,
-            full_name=full_name,
+            defaults={
+                "role": UserRole.ADMIN,
+                "full_name": full_name,
+            },
         )
 
 

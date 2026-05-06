@@ -17,3 +17,5 @@ frontend/dist/
 uploads/
 backend/db.sqlite3
 backend/staticfiles/
+*.sqlite3
+*.sqlite3-journal

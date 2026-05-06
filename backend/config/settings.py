@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qsl, unquote, urlparse
 
 from dotenv import load_dotenv
 
@@ -22,53 +22,51 @@ def _path_from_env(value: str | None, *, default: Path, root: Path) -> Path:
     return path
 
 
-def _sqlite_name_from_url(database_url: str) -> Path:
-    prefix = "sqlite:///"
-    raw_path = database_url[len(prefix):] if database_url.startswith(prefix) else str(BASE_DIR / "db.sqlite3")
-    if raw_path.startswith("./"):
-        return (REPO_ROOT / raw_path[2:]).resolve()
-    return Path(raw_path).expanduser().resolve()
-
-
-def _database_config_from_env() -> dict:
-    database_url = (os.getenv("DJANGO_DATABASE_URL") or "").strip()
+def _database_settings() -> dict:
+    database_url = os.getenv("DATABASE_URL", "").strip()
     if not database_url:
         return {
-            "default": {
-                "ENGINE": "django.db.backends.sqlite3",
-                "NAME": BASE_DIR / "db.sqlite3",
-            }
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
         }
 
-    normalized = database_url
-    if normalized.startswith("postgres://"):
-        normalized = normalized.replace("postgres://", "postgresql://", 1)
+    normalized_url = database_url
+    if normalized_url.startswith("postgresql+asyncpg://"):
+        normalized_url = normalized_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+    elif normalized_url.startswith("postgresql+psycopg://"):
+        normalized_url = normalized_url.replace("postgresql+psycopg://", "postgresql://", 1)
+    elif normalized_url.startswith("sqlite+aiosqlite:///"):
+        normalized_url = normalized_url.replace("sqlite+aiosqlite:///", "sqlite:///", 1)
 
-    if normalized.startswith("postgresql+asyncpg://"):
-        normalized = normalized.replace("postgresql+asyncpg://", "postgresql://", 1)
-
-    if normalized.startswith("postgresql://"):
-        parsed = urlparse(normalized)
+    if normalized_url.startswith("sqlite:///"):
         return {
-            "default": {
-                "ENGINE": "django.db.backends.postgresql",
-                "NAME": parsed.path.lstrip("/") or "postgres",
-                "USER": unquote(parsed.username or ""),
-                "PASSWORD": unquote(parsed.password or ""),
-                "HOST": parsed.hostname or "",
-                "PORT": parsed.port or "",
-            }
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": normalized_url.replace("sqlite:///", "/", 1),
         }
 
-    if normalized.startswith("sqlite:///"):
-        return {
-            "default": {
-                "ENGINE": "django.db.backends.sqlite3",
-                "NAME": _sqlite_name_from_url(normalized),
-            }
-        }
+    parsed = urlparse(normalized_url)
+    if parsed.scheme not in {"postgres", "postgresql"}:
+        raise ValueError(f"Unsupported DATABASE_URL scheme: {parsed.scheme}")
 
-    raise ValueError(f"Unsupported DATABASE_URL for Django backend: {database_url}")
+    options = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    options.setdefault("sslmode", os.getenv("DATABASE_SSLMODE", "require"))
+
+    # Supabase session poolers sit behind pgbouncer; disabling prepared statements avoids pooler issues.
+    if parsed.hostname and parsed.hostname.endswith(".pooler.supabase.com"):
+        options.setdefault("prepare_threshold", None)
+
+    return {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": parsed.path.lstrip("/") or "postgres",
+        "USER": unquote(parsed.username or ""),
+        "PASSWORD": unquote(parsed.password or ""),
+        "HOST": parsed.hostname or "",
+        "PORT": str(parsed.port or 5432),
+        "OPTIONS": options,
+        "CONN_MAX_AGE": int(os.getenv("DATABASE_CONN_MAX_AGE", "0")),
+        "CONN_HEALTH_CHECKS": False,
+    }
+
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "atlas-django-dev-secret-key")
 DEBUG = os.getenv("DEBUG", "true").lower() == "true"
@@ -142,7 +140,7 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-DATABASES = _database_config_from_env()
+DATABASES = {"default": _database_settings()}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

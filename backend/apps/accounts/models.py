@@ -15,6 +15,10 @@ class AccountProfile(models.Model):
     role = models.CharField(max_length=32, choices=UserRole.choices)
     full_name = models.CharField(max_length=255)
     photo_path = models.CharField(max_length=512, blank=True)
+    # Opaque per-user token signing the calendar-subscription URL. Lazily generated
+    # on first request; the URL itself is the credential (same model as Google's
+    # private ICS feeds). Rotate by clearing the value.
+    calendar_feed_token = models.CharField(max_length=64, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
