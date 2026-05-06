@@ -1,31 +1,8 @@
 import { startTransition, useEffect, useRef, useState } from "react";
 import PageHero from "../components/PageHero";
+import { fetchJson } from "../api/httpClient";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
 const PLAN_CATEGORIES = ["Planning", "Recommendation", "Writing", "Testing", "Academic", "Application", "Submission"];
-
-async function fetchJson(path, options) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: {
-      "Content-Type": "application/json",
-      ...(options?.headers || {}),
-    },
-    ...options,
-  });
-
-  if (!response.ok) {
-    let detail = `Request failed with status ${response.status}`;
-    try {
-      const payload = await response.json();
-      if (payload?.detail) {
-        detail = payload.detail;
-      }
-    } catch {}
-    throw new Error(detail);
-  }
-
-  return response.json();
-}
 
 function formatDateDisplay(value) {
   if (!value) {

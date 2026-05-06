@@ -1,22 +1,4 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
-
-async function fetchJson(path, options = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: {
-      "Content-Type": "application/json",
-      ...(options.headers || {}),
-    },
-    credentials: "same-origin",
-    ...options,
-  });
-
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.detail || data.message || `Request failed ${response.status}`);
-  }
-
-  return response.json();
-}
+import { fetchJson } from "./httpClient";
 
 export function getPrograms() {
   return fetchJson("/api/programs");
