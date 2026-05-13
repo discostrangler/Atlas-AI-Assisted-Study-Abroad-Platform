@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getDiscoverySummary, rankDiscoveryPrograms } from "../api/discoveryAssistantApi";
 import ConversationalAssistant from "../components/ConversationalAssistant";
 import PageHero from "../components/PageHero";
@@ -162,66 +162,115 @@ export default function DiscoveryPage({
   const recommendationSignature = recommendedPrograms.map((program) => program.id).join(":");
   const programLookup = Object.fromEntries(recommendedPrograms.map((program) => [program.id, program.program]));
 
+  const rankCacheRef = useRef(new Map());
+  const lastRankSignatureRef = useRef("");
+
   useEffect(() => {
     let cancelled = false;
 
-    async function loadAiPicks() {
-      if (filteredPrograms.length === 0) {
-        setRecommendedPrograms([]);
-        setRankingSummary("");
-        setRankingError("");
-        setRankingState("idle");
-        return;
-      }
+    if (filteredPrograms.length === 0) {
+      setRecommendedPrograms([]);
+      setRankingSummary("");
+      setRankingError("");
+      setRankingState("idle");
+      return undefined;
+    }
 
+    const candidateIds = filteredPrograms.slice(0, 12).map((p) => p.id);
+    const signature = [
+      filters.sortBy || "",
+      filters.country || "",
+      filters.degree || "",
+      filters.intake || "",
+      filters.budgetCap || "",
+      filters.eligibleOnly ? "1" : "0",
+      candidateIds.join(","),
+    ].join("|");
+
+    if (lastRankSignatureRef.current === signature && rankCacheRef.current.has(signature)) {
+      return undefined;
+    }
+
+    const cached = rankCacheRef.current.get(signature);
+    if (cached) {
+      lastRankSignatureRef.current = signature;
+      setRecommendedPrograms(cached.recommendedPrograms);
+      setRankingSummary(cached.summary);
+      setRankingState("ready");
+      setRankingError("");
+      return undefined;
+    }
+
+    const debounceMs = 500;
+    const timer = setTimeout(async () => {
       setRankingState("loading");
       setRankingError("");
 
-      try {
-        const candidatePrograms = filteredPrograms.slice(0, 12);
-        const data = await rankDiscoveryPrograms({
+      const candidatePrograms = filteredPrograms.slice(0, 12);
+      const programMap = new Map(filteredPrograms.map((p) => [p.id, p]));
+
+      async function callOnce() {
+        return rankDiscoveryPrograms({
           user_profile: currentUser,
           filters,
           programs: candidatePrograms,
         });
-        if (cancelled) {
-          return;
-        }
-
-        const programMap = new Map(filteredPrograms.map((program) => [program.id, program]));
-        const rankedPrograms = (data.ranked_programs || [])
-          .map((item) => {
-            const program = programMap.get(item.program_id);
-            if (!program) {
-              return null;
-            }
-            return {
-              ...program,
-              matchScore: item.match_score,
-              fitReasons: [item.reason, ...(program.fitReasons || [])].filter(Boolean).slice(0, 3),
-              cautions: item.cautions || [],
-            };
-          })
-          .filter(Boolean);
-
-        setRecommendedPrograms(rankedPrograms.slice(0, 3));
-        setRankingSummary(data.summary || "");
-        setRankingState("ready");
-      } catch (error) {
-        if (cancelled) {
-          return;
-        }
-        setRecommendedPrograms([]);
-        setRankingSummary("");
-        setRankingError(error.message);
-        setRankingState("error");
       }
-    }
 
-    loadAiPicks();
+      let data;
+      try {
+        data = await callOnce();
+      } catch (firstError) {
+        if (cancelled) return;
+        const msg = String(firstError?.message || "");
+        const transient = /503|busy|UNAVAILABLE|RESOURCE_EXHAUSTED|rate limit/i.test(msg);
+        if (transient) {
+          await new Promise((r) => setTimeout(r, 700));
+          try {
+            data = await callOnce();
+          } catch (retryError) {
+            if (cancelled) return;
+            setRankingError(retryError.message || msg);
+            setRankingState("error");
+            return;
+          }
+        } else {
+          setRankingError(msg);
+          setRankingState("error");
+          return;
+        }
+      }
+
+      if (cancelled) return;
+      const rankedPrograms = (data.ranked_programs || [])
+        .map((item) => {
+          const program = programMap.get(item.program_id);
+          if (!program) return null;
+          return {
+            ...program,
+            matchScore: item.match_score,
+            fitReasons: [item.reason, ...(program.fitReasons || [])].filter(Boolean).slice(0, 3),
+            cautions: item.cautions || [],
+          };
+        })
+        .filter(Boolean);
+      const topPicks = rankedPrograms.slice(0, 3);
+
+      rankCacheRef.current.set(signature, { recommendedPrograms: topPicks, summary: data.summary || "" });
+      if (rankCacheRef.current.size > 30) {
+        const firstKey = rankCacheRef.current.keys().next().value;
+        rankCacheRef.current.delete(firstKey);
+      }
+      lastRankSignatureRef.current = signature;
+
+      setRecommendedPrograms(topPicks);
+      setRankingSummary(data.summary || "");
+      setRankingState("ready");
+    }, debounceMs);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [currentUser, filters, filteredProgramSignature]);
 
@@ -313,7 +362,7 @@ export default function DiscoveryPage({
       <PageHero
         eyebrow="Discovery"
         title="Program search, filtering, and AI-based shortlisting"
-        summary="Start with hard constraints, refine with preferences, then shortlist and compare the strongest options. Match scores combine your profile with recruiter catalog data, and Gemini re-ranks the top picks."
+        summary="Start with hard constraints, refine with preferences, then shortlist and compare the strongest options. Match scores combine your profile with the program catalog."
         actions={[
           { label: "Open shortlist", href: "/shortlist", variant: "button" },
           { label: "Compare selected", href: "/compare", variant: "button button-secondary" },
@@ -476,12 +525,15 @@ export default function DiscoveryPage({
                 {rankingSummary ? <p className="support-text">{rankingSummary}</p> : null}
               </div>
               <span className="support-text">
-                {rankingState === "loading" ? "Refreshing Gemini picks..." : `Top ${recommendedPrograms.length} ranked results`}
+                {rankingState === "loading"
+                  ? "Refreshing picks..."
+                  : rankingState === "error"
+                    ? "AI picks unavailable — showing filtered results below."
+                    : `Top ${recommendedPrograms.length} ranked results`}
               </span>
             </div>
 
-            {rankingState === "loading" ? <section className="planner-banner">Generating Gemini-ranked picks...</section> : null}
-            {rankingState === "error" ? <section className="planner-banner planner-banner-error">{rankingError}</section> : null}
+            {rankingState === "loading" ? <section className="planner-banner">Generating ranked picks...</section> : null}
 
             {recommendedPrograms.length > 0 ? (
               <div className="program-rail">
@@ -500,7 +552,7 @@ export default function DiscoveryPage({
             ) : rankingState === "idle" ? (
               <section className="empty-state empty-state-compact">
                 <h2>No programs match these filters</h2>
-                <p>Widen the filters to give Gemini candidates to rank.</p>
+                <p>Widen the filters to see ranked picks.</p>
               </section>
             ) : null}
 
@@ -524,7 +576,7 @@ export default function DiscoveryPage({
               starterPrompts={DISCOVERY_STARTER_PROMPTS}
               followUpSuggestions={followUpSuggestions}
               composerPlaceholder="Ask why these picks surfaced, which one best fits your budget, or what tradeoff matters most."
-              helperText="The assistant uses your session profile, the active discovery filters, the current AI picks, and recent chat context."
+              helperText="Uses your profile, current filters, and the picks shown above."
               programLookup={programLookup}
             />
           </section>

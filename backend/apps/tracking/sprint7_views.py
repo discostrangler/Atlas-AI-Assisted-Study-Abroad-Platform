@@ -460,7 +460,14 @@ def api_calendar_feed_rotate(request):
 
     account.calendar_feed_token = secrets.token_urlsafe(32)
     account.save(update_fields=["calendar_feed_token", "updated_at"])
-    return JsonResponse({"token": account.calendar_feed_token})
+    feed_path = f"/api/calendar/feed/{account.calendar_feed_token}.ics"
+    absolute_url = request.build_absolute_uri(feed_path)
+    webcal_url = absolute_url.replace("https://", "webcal://").replace("http://", "webcal://")
+    return JsonResponse({
+        "feed_url": absolute_url,
+        "webcal_url": webcal_url,
+        "token": account.calendar_feed_token,
+    })
 
 
 def api_calendar_feed_serve(request, token: str):

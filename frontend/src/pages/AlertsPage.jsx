@@ -6,7 +6,7 @@ import { getStudentAlerts } from "../api/sprint7Api";
 const SEVERITY_LABEL = {
   overdue: "Overdue",
   urgent: "Due this week",
-  upcoming: "Due in 3 weeks",
+  upcoming: "Upcoming",
   stalled: "Stalled",
   scheduled: "Scheduled",
   done: "Complete",

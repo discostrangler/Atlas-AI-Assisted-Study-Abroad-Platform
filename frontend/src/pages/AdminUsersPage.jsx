@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import PageHero from "../components/PageHero";
 import { deleteAdminUser, getAdminUser, getAdminUsers, updateAdminUser } from "../api/adminApi";
 
@@ -41,8 +41,21 @@ export default function AdminUsersPage({ currentUser }) {
   const [editing, setEditing] = useState({});
   const [drafts, setDrafts] = useState({});
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [dateSort, setDateSort] = useState("newest");
+
+  const filteredUsers = useMemo(() => {
+    const filtered = users.filter(
+      (u) => roleFilter === "all" || (u.role || "") === roleFilter,
+    );
+    const sorted = [...filtered].sort((a, b) => {
+      const ta = a.date_joined ? new Date(a.date_joined).getTime() : 0;
+      const tb = b.date_joined ? new Date(b.date_joined).getTime() : 0;
+      return dateSort === "oldest" ? ta - tb : tb - ta;
+    });
+    return sorted;
+  }, [users, roleFilter, dateSort]);
 
   async function loadUsers({ silent = false } = {}) {
     if (!silent) {
@@ -90,48 +103,54 @@ export default function AdminUsersPage({ currentUser }) {
     }));
   }
 
+  function patchUserRow(userId, patch) {
+    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, ...patch } : u)));
+  }
+
   async function saveUser(userId) {
     setError("");
-    setStatus(`Saving user #${userId}...`);
     try {
       const updated = await updateAdminUser(userId, drafts[userId] || {});
       setDetails((prev) => ({ ...prev, [userId]: updated }));
       setEditing((prev) => ({ ...prev, [userId]: false }));
-      setStatus(`User #${userId} saved.`);
-      await loadUsers({ silent: true });
+      patchUserRow(userId, {
+        email: updated.email,
+        full_name: updated.full_name,
+        role: updated.role,
+        is_active: updated.is_active,
+      });
     } catch (err) {
       setError(err.message);
-      setStatus("");
     }
   }
 
-  async function deactivateUser(userId) {
+  async function setUserActive(userId, isActive) {
     setError("");
-    setStatus(`Deactivating user #${userId}...`);
+    patchUserRow(userId, { is_active: isActive });
+    setDetails((prev) => (prev[userId] ? { ...prev, [userId]: { ...prev[userId], is_active: isActive } } : prev));
     try {
-      await deleteAdminUser(userId, false);
-      setStatus(`User #${userId} deactivated.`);
-      await loadUsers({ silent: true });
-      const detail = await getAdminUser(userId);
-      setDetails((prev) => ({ ...prev, [userId]: detail }));
-      setDrafts((prev) => ({ ...prev, [userId]: buildDraft(detail) }));
+      if (isActive) {
+        await updateAdminUser(userId, { is_active: true });
+      } else {
+        await deleteAdminUser(userId, false);
+      }
     } catch (err) {
       setError(err.message);
-      setStatus("");
+      patchUserRow(userId, { is_active: !isActive });
+      setDetails((prev) => (prev[userId] ? { ...prev, [userId]: { ...prev[userId], is_active: !isActive } } : prev));
     }
   }
 
   async function hardDeleteUser(userId) {
     setError("");
-    setStatus(`Deleting user #${userId}...`);
+    const snapshot = users;
+    setUsers((prev) => prev.filter((u) => u.id !== userId));
+    setExpanded((prev) => ({ ...prev, [userId]: false }));
     try {
       await deleteAdminUser(userId, true);
-      setStatus(`User #${userId} deleted.`);
-      setExpanded((prev) => ({ ...prev, [userId]: false }));
-      await loadUsers({ silent: true });
     } catch (err) {
       setError(err.message);
-      setStatus("");
+      setUsers(snapshot);
     }
   }
 
@@ -143,18 +162,49 @@ export default function AdminUsersPage({ currentUser }) {
         summary="Review account status quickly. Expand details to inspect profile and related activity."
       />
 
-      <section className="status-slot">
-        {status ? <section className="planner-banner">{status}</section> : null}
-        {error ? <section className="planner-banner planner-banner-error">{error}</section> : null}
-      </section>
+      {error ? (
+        <section className="status-slot">
+          <section className="planner-banner planner-banner-error">{error}</section>
+        </section>
+      ) : null}
 
       <section className="planner-panel">
-        <h2>User List</h2>
+        <div className="admin-user-list-header">
+          <div className="admin-user-list-title">
+            <h2>User List</h2>
+            {!loading ? (
+              <span className="admin-user-filters-count">
+                {filteredUsers.length} of {users.length}
+              </span>
+            ) : null}
+          </div>
+          <div className="admin-user-filters">
+            <label>
+              <span>User type</span>
+              <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
+                <option value="all">All</option>
+                <option value="student">Student</option>
+                <option value="recruiter">Recruiter</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
+            <label>
+              <span>Sort by date</span>
+              <select value={dateSort} onChange={(e) => setDateSort(e.target.value)}>
+                <option value="newest">Newest to oldest</option>
+                <option value="oldest">Oldest to newest</option>
+              </select>
+            </label>
+          </div>
+        </div>
         {loading ? <p>Loading...</p> : null}
         {!loading && users.length === 0 ? <p>No users found.</p> : null}
-        {!loading && users.length > 0 ? (
+        {!loading && users.length > 0 && filteredUsers.length === 0 ? (
+          <p>No users match the current filters.</p>
+        ) : null}
+        {!loading && filteredUsers.length > 0 ? (
           <div className="requirements-list">
-            {users.map((user) => {
+            {filteredUsers.map((user) => {
               const detail = details[user.id];
               const isExpanded = Boolean(expanded[user.id]);
               const isEditing = Boolean(editing[user.id]);
@@ -237,10 +287,16 @@ export default function AdminUsersPage({ currentUser }) {
                                 <button type="button" className="button" onClick={() => setEditing((prev) => ({ ...prev, [user.id]: true }))}>
                                   Edit
                                 </button>
-                                {!isSelf && detail.is_active ? (
-                                  <button type="button" className="button button-secondary" onClick={() => deactivateUser(user.id)}>
-                                    Deactivate
-                                  </button>
+                                {!isSelf ? (
+                                  detail.is_active ? (
+                                    <button type="button" className="button button-secondary" onClick={() => setUserActive(user.id, false)}>
+                                      Deactivate
+                                    </button>
+                                  ) : (
+                                    <button type="button" className="button button-secondary" onClick={() => setUserActive(user.id, true)}>
+                                      Reactivate
+                                    </button>
+                                  )
                                 ) : null}
                                 {!isSelf ? (
                                   <button type="button" className="button button-secondary" onClick={() => hardDeleteUser(user.id)}>

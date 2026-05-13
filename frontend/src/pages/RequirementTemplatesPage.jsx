@@ -114,11 +114,22 @@ export default function RequirementTemplatesPage() {
     setSaving(true);
     try {
       if (editingId) {
-        await updateRequirementTemplate(editingId, draft);
+        const updated = await updateRequirementTemplate(editingId, draft);
+        const tmpl = updated?.template || updated;
+        if (tmpl && tmpl.id != null) {
+          setTemplates((prev) => prev.map((t) => (t.id === editingId ? tmpl : t)));
+        } else {
+          await refresh();
+        }
       } else {
-        await createRequirementTemplate(draft);
+        const created = await createRequirementTemplate(draft);
+        const tmpl = created?.template || created;
+        if (tmpl && tmpl.id != null) {
+          setTemplates((prev) => [...prev, tmpl]);
+        } else {
+          await refresh();
+        }
       }
-      await refresh();
       cancelEdit();
     } catch (e) {
       setError(e.message || "Unable to save template.");
@@ -129,8 +140,13 @@ export default function RequirementTemplatesPage() {
 
   async function clone(template, bumpVersion) {
     try {
-      await cloneRequirementTemplate(template.id, { bump_version: bumpVersion });
-      await refresh();
+      const cloned = await cloneRequirementTemplate(template.id, { bump_version: bumpVersion });
+      const tmpl = cloned?.template || cloned;
+      if (tmpl && tmpl.id != null) {
+        setTemplates((prev) => [...prev, tmpl]);
+      } else {
+        await refresh();
+      }
     } catch (e) {
       setError(e.message || "Unable to clone template.");
     }
@@ -138,10 +154,12 @@ export default function RequirementTemplatesPage() {
 
   async function remove(template) {
     if (!window.confirm(`Deactivate ${template.name} v${template.version}? Existing listings keep their pinned copy.`)) return;
+    const snapshot = templates;
+    setTemplates((prev) => prev.filter((t) => t.id !== template.id));
     try {
       await deleteRequirementTemplate(template.id);
-      await refresh();
     } catch (e) {
+      setTemplates(snapshot);
       setError(e.message || "Unable to deactivate template.");
     }
   }

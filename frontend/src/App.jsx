@@ -12,7 +12,6 @@ import AuthPage from "./pages/AuthPage";
 import CalendarSyncPage from "./pages/CalendarSyncPage";
 import ComparePage from "./pages/ComparePage";
 import CostComparisonPage from "./pages/CostComparisonPage";
-import DashboardPage from "./pages/DashboardPage";
 import DiscoveryPage from "./pages/DiscoveryPage";
 import OfferComparisonPage from "./pages/OfferComparisonPage";
 import PlaceholderWorkspacePage from "./pages/PlaceholderWorkspacePage";
@@ -241,8 +240,8 @@ function createStudentRoutes({
   return [
     {
       path: "/",
-      label: "Dashboard",
-      element: <DashboardPage currentUser={currentUser} />,
+      hideFromNav: true,
+      element: <Navigate to="/discovery" replace />,
     },
     {
       path: "/discovery",
@@ -294,21 +293,25 @@ function createStudentRoutes({
     {
       path: "/alerts",
       label: "Alerts",
+      inOverflow: true,
       element: <AlertsPage />,
     },
     {
       path: "/offers",
       label: "Offers",
+      inOverflow: true,
       element: <OfferComparisonPage />,
     },
     {
       path: "/cost",
       label: "Cost",
+      inOverflow: true,
       element: <CostComparisonPage />,
     },
     {
       path: "/calendar",
       label: "Calendar",
+      inOverflow: true,
       element: <CalendarSyncPage />,
     },
     {
@@ -328,14 +331,14 @@ function createRecruiterRoutes({ currentUser, onProfileChange, onLogout, theme, 
     },
     {
       path: "/listings",
-      label: "My listings",
+      label: "Listings",
       element: <RecruiterMyListingsPage currentUser={currentUser} />,
     },
     {
       path: "/programs/:listingId",
       navTo: "/programs/new",
       navMatchPrefix: "/programs",
-      label: "Listing editor",
+      label: "Editor",
       element: <RecruiterProgramSettingsPage currentUser={currentUser} />,
     },
     {
@@ -366,11 +369,6 @@ function createRecruiterRoutes({ currentUser, onProfileChange, onLogout, theme, 
 
 function createAdminRoutes({ currentUser, onProfileChange, onLogout }) {
   return [
-    {
-      path: "/",
-      label: "Home",
-      element: <Navigate to="/users" replace />,
-    },
     {
       path: "/users",
       label: "Users",
@@ -490,16 +488,26 @@ export default function App() {
       return;
     }
 
+    const wasShortlisted = studentShortlistedIds.includes(programId);
+    const previousIds = studentShortlistedIds;
+    const nextIds = wasShortlisted
+      ? studentShortlistedIds.filter((id) => id !== programId)
+      : [...studentShortlistedIds, programId];
+
+    setStudentShortlistedIds(nextIds);
+    if (wasShortlisted) {
+      setComparedIds((currentComparedIds) => currentComparedIds.filter((id) => id !== programId));
+    }
+
     try {
-      if (studentShortlistedIds.includes(programId)) {
+      if (wasShortlisted) {
         await removeFromShortlist(programId);
       } else {
         await addToShortlist(programId);
       }
-      await refreshStudentData({ silent: true });
     } catch (error) {
+      setStudentShortlistedIds(previousIds);
       setStudentError(error.message || "Unable to update shortlist.");
-      setStudentDataState("error");
     }
   }
 
@@ -650,6 +658,7 @@ export default function App() {
           <Route key={route.path} path={route.path} element={route.element} />
         ))}
         <Route path="/access-denied" element={<AccessDeniedPage currentUser={currentUser} />} />
+        {currentUser.role === "admin" ? <Route path="/" element={<Navigate to="/users" replace />} /> : null}
         {currentUser.role === "student" ? <Route path="/applications/:appId" element={<ApplicationDetailPage />} /> : null}
         {currentUser.role === "recruiter" ? (
           <>

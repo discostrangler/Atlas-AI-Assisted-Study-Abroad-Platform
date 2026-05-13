@@ -179,7 +179,7 @@ export default function RecruiterApplicantDetailPage() {
           title={loading ? "Loading application…" : "Application not found"}
           summary={
             loading
-              ? "Fetching this application from Supabase."
+              ? "Loading…"
               : backendError
                 ? `Backend error: ${backendError}`
                 : "Open an application from the inbox to load it; the URL id did not resolve to a backend application."

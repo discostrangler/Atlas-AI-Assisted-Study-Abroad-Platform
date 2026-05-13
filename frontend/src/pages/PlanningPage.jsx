@@ -78,10 +78,9 @@ function buildCustomPlanItem(applicationDeadline) {
 
 function buildAssistantIntro(plan) {
   const sections = [
-    plan?.summary ? `Plan summary: ${plan.summary}` : "",
+    plan?.summary || "",
     ...(plan?.reasoning || []),
-    ...((plan?.logic_summary || []).map((reason) => `Guardrail: ${reason}`)),
-    ...((plan?.risk_assessment || []).map((risk) => `Risk: ${risk}`)),
+    ...((plan?.risk_assessment || []).map((risk) => `Watch out: ${risk}`)),
   ].filter(Boolean);
 
   return sections.join("\n\n");
@@ -511,7 +510,7 @@ export default function PlanningPage() {
       <PageHero
         eyebrow="Planning Assistant"
         title="Build a plan from your active application progress"
-        summary="Planning now reads the selected application’s live tracking progress first, then turns the generated result into an editable draft you can customize before export."
+        summary="Generate an editable plan from your application's milestones and tasks, then customize the schedule before export."
         actions={[
           { label: "Generate AI plan", href: "#plan-canvas", variant: "button" },
           { label: "Open applications", href: "/applications", variant: "button button-secondary" },
@@ -530,11 +529,6 @@ export default function PlanningPage() {
           </div>
 
           <div className="pill-row">
-            {plannerBackend ? (
-              <span className={plannerBackend.configured ? "pill" : "pill pill-alert"}>
-                {plannerBackend.configured ? `AI ready: ${plannerBackend.model}` : "AI not configured"}
-              </span>
-            ) : null}
             <span className="pill">{overview.student_profile.career_goal}</span>
             {overview.student_profile.priority_countries.map((country) => (
               <span key={country} className="pill pill-muted">
@@ -546,13 +540,6 @@ export default function PlanningPage() {
       ) : null}
 
       {errorMessage ? <section className="planner-banner planner-banner-error">{errorMessage}</section> : null}
-
-      {plannerBackend && !plannerBackend.configured ? (
-        <section className="planner-banner">
-          Set `GEMINI_API_KEY` and restart the Django server to enable real AI plan generation. Current target model is{" "}
-          <strong>{plannerBackend.model}</strong>.
-        </section>
-      ) : null}
 
       {overviewState === "loading" ? <section className="planner-banner">Loading planning workspace...</section> : null}
       {planState === "loading" && selectedApplication ? <section className="planner-banner">Loading saved plan...</section> : null}
@@ -716,7 +703,7 @@ export default function PlanningPage() {
             <div className="planner-panel-header">
               <div>
                 <p className="planner-label">Generate plan</p>
-                <h2>AI-assisted milestone plan</h2>
+                <h2>Milestone plan</h2>
               </div>
               <div className="planner-actions">
                 <button
@@ -778,11 +765,6 @@ export default function PlanningPage() {
             {plan ? (
               <div className="plan-output">
                 <div className="plan-summary">
-                  <div>
-                    <p className="planner-muted planner-plan-meta">
-                      {plan.planner_backend.provider} · {plan.planner_backend.model} · {plan.planner_backend.cache_hit ? "cached result" : "fresh generation"}
-                    </p>
-                  </div>
                   <div className="pill-row">
                     <span className="pill">{plan.pace.label}</span>
                     {planCustomized ? <span className="pill pill-muted">Customized locally</span> : null}

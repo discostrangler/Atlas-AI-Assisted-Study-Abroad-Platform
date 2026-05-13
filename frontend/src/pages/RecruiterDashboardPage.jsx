@@ -65,7 +65,7 @@ export default function RecruiterDashboardPage({ currentUser }) {
       <PageHero
         eyebrow="Recruiter"
         title="Dashboard"
-        summary={`Overview for ${school}: metrics, tasks, recent activity, upcoming deadlines, and notifications. Data is loaded live from Supabase.`}
+        summary={`Overview for ${school}: metrics, tasks, recent activity, upcoming deadlines, and notifications.`}
       />
 
       <div className="rdb-quicklinks" aria-label="Quick navigation">

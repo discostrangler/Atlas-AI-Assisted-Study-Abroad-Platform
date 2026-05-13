@@ -178,7 +178,7 @@ export default function ComparePage({ currentUser, comparedPrograms }) {
               title="Compare assistant"
               subtitle="Ask for a recommendation, budget-safe view, or a sharper read on the biggest tradeoffs across these selections."
               emptyTitle="Ask about the compared programs"
-              emptyText="The assistant reasons only over your current profile, the compared programs on this page, and the recent compare chat."
+              emptyText="Ask about tuition, scholarships, deadlines, or any tradeoff between the programs below."
               messages={assistantMessages}
               question={assistantQuestion}
               onQuestionChange={setAssistantQuestion}
@@ -190,7 +190,7 @@ export default function ComparePage({ currentUser, comparedPrograms }) {
               starterPrompts={COMPARE_STARTER_PROMPTS}
               followUpSuggestions={followUpSuggestions}
               composerPlaceholder="Ask which program looks strongest overall, what the budget-safe option is, or which tradeoff matters most."
-              helperText="The assistant compares tuition, living cost, deadlines, duration, scholarships, internships, eligibility, and overall fit using only the programs shown here."
+              helperText="Compares tuition, living cost, deadlines, duration, scholarships, internships, and overall fit across the programs above."
               programLookup={programLookup}
             />
           </section>

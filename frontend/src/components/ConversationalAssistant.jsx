@@ -106,7 +106,7 @@ export default function ConversationalAssistant({
                 {loadingLabel}
               </span>
             </div>
-            <p>Reviewing the current program context and preparing a grounded answer.</p>
+            <p>Reviewing the current programs and preparing an answer.</p>
           </article>
         ) : null}
       </div>

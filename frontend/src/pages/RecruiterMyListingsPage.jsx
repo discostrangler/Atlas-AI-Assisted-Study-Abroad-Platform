@@ -126,16 +126,22 @@ export default function RecruiterMyListingsPage({ currentUser }) {
 
   async function confirmArchive() {
     if (!archiveTarget) return;
-    setArchiveBusy(true);
-    setArchiveError("");
+    const target = archiveTarget;
+    const snapshot = backendRows;
+    setBackendRows((prev) =>
+      prev.map((r) =>
+        r._backendProgramId === target._backendProgramId
+          ? { ...r, _isActive: false, status: "closed" }
+          : r,
+      ),
+    );
+    setArchiveTarget(null);
     try {
-      await deactivateProgram(archiveTarget._backendProgramId);
-      setArchiveTarget(null);
-      setRefreshToken((v) => v + 1);
+      await deactivateProgram(target._backendProgramId);
     } catch (e) {
+      setBackendRows(snapshot);
       setArchiveError(e?.message || "Archive failed.");
-    } finally {
-      setArchiveBusy(false);
+      setArchiveTarget(target);
     }
   }
 
@@ -154,7 +160,7 @@ export default function RecruiterMyListingsPage({ currentUser }) {
       <PageHero
         eyebrow="Recruiter"
         title="My listings"
-        summary="Every row here is stored in Atlas/Supabase (Program table). Only listings you created are shown. Archive hides a row from applicants without deleting history."
+        summary="Only listings you created are shown. Archive hides a row from applicants without deleting history."
       />
 
       {backendState === "loading" ? (
@@ -228,9 +234,6 @@ export default function RecruiterMyListingsPage({ currentUser }) {
                     <div className="rml-program-cell">
                       <div className="rml-program-name-row">
                         <span className="rml-program-name">{row.programName}</span>
-                        <span className="rml-badge rml-badge--live" title="Stored in Supabase">
-                          Live DB
-                        </span>
                       </div>
                       <span className="rml-program-id">#{row.id}</span>
                     </div>
@@ -289,7 +292,6 @@ export default function RecruiterMyListingsPage({ currentUser }) {
             <p className="rin-modal-sub">
               <strong>{archiveTarget.programName}</strong> will be hidden from applicants.
               Existing applications are preserved and remain visible in your inbox.
-              You can re-open the listing later from Supabase.
             </p>
             {archiveError ? (
               <p className="rin-assign-error" role="alert">

@@ -89,10 +89,21 @@ export default function ApplicationsPage({
   }, [activeTab, appParam]);
 
   async function handleAddShortlist(programId) {
+    const snapshot = appData;
+    setAppData((prev) => {
+      if (!prev) return prev;
+      const moved = (prev.available_to_add || []).find((p) => p.id === programId);
+      if (!moved) return prev;
+      return {
+        ...prev,
+        shortlisted: [...(prev.shortlisted || []), moved],
+        available_to_add: (prev.available_to_add || []).filter((p) => p.id !== programId),
+      };
+    });
     try {
       await fetchJson("/api/shortlist", { method: "POST", body: JSON.stringify({ program_id: programId }) });
-      loadApps();
     } catch (e) {
+      setAppData(snapshot);
       alert(e.message);
     }
   }
@@ -103,10 +114,20 @@ export default function ApplicationsPage({
       message: "Remove from shortlist?",
       onConfirm: async () => {
         setConfirmModal((m) => ({ ...m, open: false }));
+        const snapshot = appData;
+        setAppData((prev) => {
+          if (!prev) return prev;
+          const moved = (prev.shortlisted || []).find((p) => p.id === programId);
+          return {
+            ...prev,
+            shortlisted: (prev.shortlisted || []).filter((p) => p.id !== programId),
+            available_to_add: moved ? [...(prev.available_to_add || []), moved] : prev.available_to_add,
+          };
+        });
         try {
           await fetchJson(`/api/shortlist/${programId}`, { method: "DELETE" });
-          loadApps();
         } catch (e) {
+          setAppData(snapshot);
           alert(e.message);
         }
       },
@@ -133,13 +154,21 @@ export default function ApplicationsPage({
   }
 
   async function handleStatusChange(appId, status) {
+    const snapshot = appData;
+    setAppData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        applications: (prev.applications || []).map((a) => (a.id === appId ? { ...a, status } : a)),
+      };
+    });
     try {
       await fetchJson(`/api/applications/${appId}/status`, {
         method: "PATCH",
         body: JSON.stringify({ status }),
       });
-      loadApps();
     } catch (e) {
+      setAppData(snapshot);
       alert(e.message);
     }
   }
@@ -186,10 +215,14 @@ export default function ApplicationsPage({
       message: "Remove this document from this application?",
       onConfirm: async () => {
         setConfirmModal((m) => ({ ...m, open: false }));
+        const snapshot = docsData;
+        setDocsData((prev) =>
+          prev ? { ...prev, documents: (prev.documents || []).filter((d) => d.mapping_id !== mappingId) } : prev,
+        );
         try {
           await fetchJson(`/api/applications/${appParam}/documents/${mappingId}`, { method: "DELETE" });
-          loadDocs();
         } catch (e) {
+          setDocsData(snapshot);
           alert(e.message);
         }
       },
@@ -206,10 +239,20 @@ export default function ApplicationsPage({
       message: "Delete this version?",
       onConfirm: async () => {
         setConfirmModal((m) => ({ ...m, open: false }));
+        const snapshot = docsData;
+        setDocsData((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            documents: (prev.documents || []).map((d) =>
+              d.id === docId ? { ...d, versions: (d.versions || []).filter((v) => v.id !== versionId) } : d,
+            ),
+          };
+        });
         try {
           await fetchJson(`/api/documents/${docId}/versions/${versionId}`, { method: "DELETE" });
-          loadDocs();
         } catch (e) {
+          setDocsData(snapshot);
           alert(e.message);
         }
       },
@@ -237,13 +280,25 @@ export default function ApplicationsPage({
     const { docId, versionId, currentName } = renameModal;
     setRenameModal((m) => ({ ...m, open: false }));
     if (newName === currentName) return;
+    const snapshot = docsData;
+    setDocsData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        documents: (prev.documents || []).map((d) =>
+          d.id === docId
+            ? { ...d, versions: (d.versions || []).map((v) => (v.id === versionId ? { ...v, file_name: newName } : v)) }
+            : d,
+        ),
+      };
+    });
     try {
       await fetchJson(`/api/documents/${docId}/versions/${versionId}`, {
         method: "PATCH",
         body: JSON.stringify({ file_name: newName }),
       });
-      loadDocs();
     } catch (e) {
+      setDocsData(snapshot);
       alert(e.message);
     }
   }

@@ -66,7 +66,6 @@ export default function ProgramsPage({ role = "recruiter" }) {
   const [createForm, setCreateForm] = useState(emptyProgramForm());
   const [filters, setFilters] = useState({ query: "", country: "All", major: "All", status: "All" });
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
   async function loadPrograms({ silent = false } = {}) {
@@ -120,69 +119,74 @@ export default function ProgramsPage({ role = "recruiter" }) {
   async function handleCreate(event) {
     event.preventDefault();
     setError("");
-    setStatus("Creating program...");
     try {
-      await createProgram(createForm);
+      const created = await createProgram(createForm);
+      const program = created?.program || created;
+      if (program && program.id != null) {
+        setPrograms((prev) => [...prev, program]);
+        setDrafts((prev) => ({ ...prev, [program.id]: buildDraft(program) }));
+      } else {
+        await loadPrograms({ silent: true });
+      }
       setCreateForm(emptyProgramForm());
       setCreateExpanded(false);
-      setStatus("Program created.");
-      await loadPrograms({ silent: true });
     } catch (err) {
       setError(err.message);
-      setStatus("");
     }
   }
 
   async function handleSave(programId) {
     setError("");
-    setStatus(`Saving program #${programId}...`);
+    const snapshot = programs;
+    const draft = drafts[programId] || {};
+    setPrograms((prev) => prev.map((p) => (p.id === programId ? { ...p, ...draft } : p)));
+    setEditing((prev) => ({ ...prev, [programId]: false }));
     try {
-      await updateProgram(programId, drafts[programId] || {});
-      setStatus(`Program #${programId} saved.`);
-      setEditing((prev) => ({ ...prev, [programId]: false }));
-      await loadPrograms({ silent: true });
+      const updated = await updateProgram(programId, draft);
+      const program = updated?.program || updated;
+      if (program && program.id != null) {
+        setPrograms((prev) => prev.map((p) => (p.id === programId ? program : p)));
+        setDrafts((prev) => ({ ...prev, [programId]: buildDraft(program) }));
+      }
     } catch (err) {
+      setPrograms(snapshot);
       setError(err.message);
-      setStatus("");
     }
   }
 
   async function handleDeactivate(programId) {
     setError("");
-    setStatus(`Deactivating program #${programId}...`);
+    const snapshot = programs;
+    setPrograms((prev) => prev.map((p) => (p.id === programId ? { ...p, is_active: false } : p)));
     try {
       await deactivateProgram(programId);
-      setStatus(`Program #${programId} deactivated.`);
-      await loadPrograms({ silent: true });
     } catch (err) {
+      setPrograms(snapshot);
       setError(err.message);
-      setStatus("");
     }
   }
 
   async function handleActivate(programId) {
     setError("");
-    setStatus(`Activating program #${programId}...`);
+    const snapshot = programs;
+    setPrograms((prev) => prev.map((p) => (p.id === programId ? { ...p, is_active: true } : p)));
     try {
       await updateProgram(programId, { is_active: true });
-      setStatus(`Program #${programId} activated.`);
-      await loadPrograms({ silent: true });
     } catch (err) {
+      setPrograms(snapshot);
       setError(err.message);
-      setStatus("");
     }
   }
 
   async function handleHardDelete(programId) {
     setError("");
-    setStatus(`Deleting program #${programId}...`);
+    const snapshot = programs;
+    setPrograms((prev) => prev.filter((p) => p.id !== programId));
     try {
       await deleteProgramHard(programId);
-      setStatus(`Program #${programId} deleted.`);
-      await loadPrograms({ silent: true });
     } catch (err) {
+      setPrograms(snapshot);
       setError(err.message);
-      setStatus("");
     }
   }
 
@@ -194,16 +198,17 @@ export default function ProgramsPage({ role = "recruiter" }) {
         summary="Filter programs on the left, inspect concise list on the right, and open details when needed."
       />
 
-      <section className="status-slot">
-        {status ? <section className="planner-banner">{status}</section> : null}
-        {error ? <section className="planner-banner planner-banner-error">{error}</section> : null}
-      </section>
+      {error ? (
+        <section className="status-slot">
+          <section className="planner-banner planner-banner-error">{error}</section>
+        </section>
+      ) : null}
 
-      <section className="planner-panel">
-        <button type="button" className="button program-create-toggle" onClick={() => setCreateExpanded((v) => !v)}>
-          {createExpanded ? "Hide Program Form" : "Create New Program"}
-        </button>
-        {createExpanded ? (
+      {createExpanded ? (
+        <section className="planner-panel">
+          <button type="button" className="button program-create-toggle" onClick={() => setCreateExpanded((v) => !v)}>
+            Hide Program Form
+          </button>
           <form onSubmit={handleCreate} className="applications-upload-form" style={{ marginTop: "0.75rem" }}>
             <div className="applications-upload-form-row profile-form-grid-tight">
               <label>Program Name<input required value={createForm.name} onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))} /></label>
@@ -235,18 +240,30 @@ export default function ProgramsPage({ role = "recruiter" }) {
               <label>Ranking Band<input value={createForm.ranking_band} onChange={(e) => setCreateForm((p) => ({ ...p, ranking_band: e.target.value }))} /></label>
               <label>Min GPA<input type="number" min="0" max="10" step="0.01" value={createForm.min_gpa} onChange={(e) => setCreateForm((p) => ({ ...p, min_gpa: Number(e.target.value || 0) }))} /></label>
             </div>
+            <fieldset className="program-features-fieldset">
+              <legend>Program features</legend>
+              <label><input type="checkbox" checked={createForm.scholarship} onChange={(e) => setCreateForm((p) => ({ ...p, scholarship: e.target.checked }))} /> Offers scholarship</label>
+              <label><input type="checkbox" checked={createForm.internship} onChange={(e) => setCreateForm((p) => ({ ...p, internship: e.target.checked }))} /> Includes internship</label>
+              <label><input type="checkbox" checked={createForm.eligible} onChange={(e) => setCreateForm((p) => ({ ...p, eligible: e.target.checked }))} /> Currently accepting applications</label>
+            </fieldset>
             <div className="profile-actions-row">
-              <label><input type="checkbox" checked={createForm.scholarship} onChange={(e) => setCreateForm((p) => ({ ...p, scholarship: e.target.checked }))} /> Scholarship</label>
-              <label><input type="checkbox" checked={createForm.internship} onChange={(e) => setCreateForm((p) => ({ ...p, internship: e.target.checked }))} /> Internship</label>
-              <label><input type="checkbox" checked={createForm.eligible} onChange={(e) => setCreateForm((p) => ({ ...p, eligible: e.target.checked }))} /> Eligible</label>
               <button type="submit" className="button">Create</button>
             </div>
           </form>
-        ) : null}
-      </section>
+        </section>
+      ) : null}
 
       <section className="program-shell">
         <aside className="filter-panel">
+          {!createExpanded ? (
+            <button
+              type="button"
+              className="button program-create-toggle program-create-toggle--filter"
+              onClick={() => setCreateExpanded(true)}
+            >
+              Create New Program
+            </button>
+          ) : null}
           <div className="section-heading-inline"><h2>Filters</h2></div>
           <label className="field-block">
             <span>Search</span>
@@ -301,14 +318,22 @@ export default function ProgramsPage({ role = "recruiter" }) {
                       <h2 style={{ marginBottom: "0.2rem" }}>{program.name}</h2>
                       <p className="program-university">{program.university}</p>
                     </div>
-                    <span className={program.is_active ? "state-pill state-pill-active" : "state-pill state-pill-inactive"}>
-                      {program.is_active ? "Active" : "Inactive"}
-                    </span>
-                  </div>
-                  <div className="program-actions">
-                    <button type="button" className="button button-secondary" onClick={() => setExpandedDetail((p) => ({ ...p, [program.id]: !isExpanded }))}>
-                      {isExpanded ? "Hide Detail" : "Detail"}
-                    </button>
+                    <div className="program-card-header-right">
+                      <span className={program.is_active ? "state-pill state-pill-active" : "state-pill state-pill-inactive"}>
+                        {program.is_active ? "Active" : "Inactive"}
+                      </span>
+                      <button
+                        type="button"
+                        className={`program-expand-toggle${isExpanded ? " is-open" : ""}`}
+                        aria-expanded={isExpanded}
+                        aria-label={isExpanded ? "Hide program details" : "Show program details"}
+                        onClick={() => setExpandedDetail((p) => ({ ...p, [program.id]: !isExpanded }))}
+                      >
+                        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                          <path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
                   {isExpanded ? (
                     <div className="admin-detail-panel">
@@ -364,11 +389,12 @@ export default function ProgramsPage({ role = "recruiter" }) {
                               </select>
                             </label>
                           </div>
-                          <div className="profile-actions-row">
-                            <label><input type="checkbox" checked={Boolean(draft.scholarship)} onChange={(e) => setDraft(program.id, "scholarship", e.target.checked)} /> Scholarship</label>
-                            <label><input type="checkbox" checked={Boolean(draft.internship)} onChange={(e) => setDraft(program.id, "internship", e.target.checked)} /> Internship</label>
-                            <label><input type="checkbox" checked={Boolean(draft.eligible)} onChange={(e) => setDraft(program.id, "eligible", e.target.checked)} /> Eligible</label>
-                          </div>
+                          <fieldset className="program-features-fieldset">
+                            <legend>Program features</legend>
+                            <label><input type="checkbox" checked={Boolean(draft.scholarship)} onChange={(e) => setDraft(program.id, "scholarship", e.target.checked)} /> Offers scholarship</label>
+                            <label><input type="checkbox" checked={Boolean(draft.internship)} onChange={(e) => setDraft(program.id, "internship", e.target.checked)} /> Includes internship</label>
+                            <label><input type="checkbox" checked={Boolean(draft.eligible)} onChange={(e) => setDraft(program.id, "eligible", e.target.checked)} /> Currently accepting applications</label>
+                          </fieldset>
                           <div className="profile-actions-row">
                             <button type="button" className="button" onClick={() => handleSave(program.id)}>Save</button>
                             <button type="button" className="button button-secondary" onClick={() => setEditing((p) => ({ ...p, [program.id]: false }))}>Cancel</button>

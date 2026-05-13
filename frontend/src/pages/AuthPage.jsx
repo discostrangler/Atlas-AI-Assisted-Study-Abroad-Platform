@@ -112,10 +112,10 @@ export default function AuthPage({ onAuthenticated, theme, onToggleTheme }) {
       const identifier =
         loginMode === "email" ? { email: loginEmail } : { user_id: Number(loginUserId) };
       const result = await login({ ...identifier, password: loginPassword });
-      const current = await getCurrentProfile();
       if (result?.password_set) {
         setStatus("Password saved to your account. Signing you in…");
       }
+      const current = result?.user ?? (await getCurrentProfile());
       onAuthenticated(current);
     } catch (err) {
       setError(err.message);
