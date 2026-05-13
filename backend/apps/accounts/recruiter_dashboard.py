@@ -45,18 +45,32 @@ def _is_admin(account) -> bool:
     )
 
 
+def _recruiter_university(account) -> str:
+    from apps.accounts.models import RecruiterProfile  # local import to avoid cycle
+    profile = (
+        RecruiterProfile.objects.filter(account_id=account.id).only("university_name").first()
+    )
+    return (profile.university_name or "").strip() if profile else ""
+
+
 def _program_qs(account):
     qs = Program.objects.all()
-    if not _is_admin(account):
-        qs = qs.filter(created_by_id=account.user_id)
-    return qs
+    if _is_admin(account):
+        return qs
+    university = _recruiter_university(account)
+    if university:
+        return qs.filter(university__iexact=university)
+    return qs.filter(created_by_id=account.user_id)
 
 
 def _application_qs(account):
     qs = Application.objects.select_related("program", "user", "reviewer")
-    if not _is_admin(account):
-        qs = qs.filter(program__created_by_id=account.user_id)
-    return qs
+    if _is_admin(account):
+        return qs
+    university = _recruiter_university(account)
+    if university:
+        return qs.filter(program__university__iexact=university)
+    return qs.filter(program__created_by_id=account.user_id)
 
 
 def _parse_program_deadline(program: Program) -> date | None:

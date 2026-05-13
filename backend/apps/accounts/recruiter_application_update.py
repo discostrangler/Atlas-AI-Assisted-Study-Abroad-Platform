@@ -50,7 +50,13 @@ def _can_touch_application(account, app: Application) -> bool:
         return False
     if program.created_by_id == account.user_id:
         return True
-    return app.reviewer_id == account.user_id
+    if app.reviewer_id == account.user_id:
+        return True
+    from apps.accounts.models import RecruiterProfile  # local import to avoid cycle
+    profile = RecruiterProfile.objects.filter(account_id=account.id).only("university_name").first()
+    university = (profile.university_name or "").strip().lower() if profile else ""
+    program_university = (program.university or "").strip().lower()
+    return bool(university) and university == program_university
 
 
 def _reviewer_preview(user) -> dict | None:

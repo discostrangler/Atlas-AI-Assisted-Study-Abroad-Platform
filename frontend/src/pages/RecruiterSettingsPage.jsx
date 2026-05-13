@@ -189,8 +189,10 @@ export default function RecruiterSettingsPage() {
     setApiKeysBusy(true);
     try {
       const res = await rotateRecruiterApiKey("primary");
-      const refreshed = await listRecruiterApiKeys();
-      setApiKeys(refreshed.keys || []);
+      setApiKeys((prev) => {
+        const withRevoked = prev.map((k) => (k.active ? { ...k, active: false } : k));
+        return res.key ? [res.key, ...withRevoked.filter((k) => k.id !== res.key.id)] : withRevoked;
+      });
       setNewTokenPreview({ token: res.token, key: res.key });
     } catch (e) {
       window.alert(e?.message || "Rotate failed");
@@ -202,11 +204,12 @@ export default function RecruiterSettingsPage() {
   async function onRevokeKey(id) {
     const ok = window.confirm("Revoke this API key?");
     if (!ok) return;
+    const snapshot = apiKeys;
+    setApiKeys((prev) => prev.map((k) => (k.id === id ? { ...k, active: false } : k)));
     try {
       await revokeRecruiterApiKey(id);
-      const refreshed = await listRecruiterApiKeys();
-      setApiKeys(refreshed.keys || []);
     } catch (e) {
+      setApiKeys(snapshot);
       window.alert(e?.message || "Revoke failed");
     }
   }
@@ -218,7 +221,7 @@ export default function RecruiterSettingsPage() {
       <PageHero
         eyebrow="Recruiter"
         title="Settings & team"
-        summary="Institution branding, who can access the portal, email notifications, and API keys — all persisted on the backend."
+        summary="Institution branding, who can access the portal, email notifications, and API keys."
       />
 
       <div className="rset-layout">
@@ -302,8 +305,7 @@ export default function RecruiterSettingsPage() {
               <div>
                 <h2 className="rset-h2">Team & permissions</h2>
                 <p className="rset-lead">
-                  Invite records persist to <code>accounts_recruiterteaminvite</code>. Invites do not send email — share
-                  the portal URL with the invitee.
+                  Invites are not emailed automatically — share the portal URL with the invitee.
                 </p>
               </div>
             </div>
@@ -382,8 +384,8 @@ export default function RecruiterSettingsPage() {
           <section className="planner-panel rset-panel">
             <h2 className="rset-h2">Email notifications</h2>
             <p className="rset-lead">
-              Stored in <code>accounts_recruiternotificationpref</code>. Email delivery itself is not implemented —
-              these flags are persisted so future delivery infra can read them.
+              Choose which events you want emails for. Delivery itself is not enabled yet — these preferences are saved
+              for when it goes live.
             </p>
             {notifError ? <p className="rset-muted" style={{ color: "var(--danger, #b91c1c)" }}>{notifError}</p> : null}
             <ul className="rset-notif-list">
@@ -415,8 +417,7 @@ export default function RecruiterSettingsPage() {
           <section className="planner-panel rset-panel">
             <h2 className="rset-h2">API access</h2>
             <p className="rset-lead">
-              Persisted as hashed records in <code>accounts_recruiterapikey</code>. The plaintext token is shown once
-              on rotate and then discarded.
+              The plaintext token is shown only once when you rotate — copy it before closing the page.
             </p>
             {apiKeysError ? <p className="rset-muted" style={{ color: "var(--danger, #b91c1c)" }}>{apiKeysError}</p> : null}
             <dl className="rset-dl">

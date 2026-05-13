@@ -4,7 +4,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .ai_common import build_student_profile_snapshot, call_gemini_json_response
+from .ai_common import (
+    TrackingAssistantConfigError,
+    TrackingAssistantGenerationError,
+    build_student_profile_snapshot,
+    call_gemini_json_response,
+)
 
 
 class DiscoveryHistoryMessageModel(BaseModel):
@@ -142,11 +147,16 @@ def rank_discovery_programs(*, user, user_profile: dict | None, filters: dict | 
         },
     }
 
-    response = call_gemini_json_response(
-        payload=payload,
-        response_model=DiscoveryRankingResponseModel,
-        error_context="Gemini discovery ranking",
-    )
+    try:
+        response = call_gemini_json_response(
+            payload=payload,
+            response_model=DiscoveryRankingResponseModel,
+            error_context="Gemini discovery ranking",
+        )
+    except (TrackingAssistantConfigError, TrackingAssistantGenerationError) as ai_err:
+        # Gemini is throttled / not configured. Fall back to a deterministic
+        # ranker so the Discovery UI still shows AI Picks instead of failing.
+        return _deterministic_rank_fallback(normalized_programs, normalized_filters, reason=str(ai_err))
 
     valid_program_ids = {program["id"] for program in normalized_programs}
     ranked_programs = []
@@ -165,21 +175,64 @@ def rank_discovery_programs(*, user, user_profile: dict | None, filters: dict | 
         )
 
     if not ranked_programs:
-        fallback = normalized_programs[:3]
-        ranked_programs = [
-            {
-                "program_id": program["id"],
-                "match_score": max(60, min(95, 82 - index * 6)),
-                "reason": f"Matches your current filters for {program['program']} at {program['university']}.",
-                "cautions": [],
-            }
-            for index, program in enumerate(fallback)
-        ]
+        return _deterministic_rank_fallback(normalized_programs, normalized_filters)
 
     return {
         "summary": response.summary.strip(),
         "ranked_programs": ranked_programs[:3],
     }
+
+
+def _deterministic_rank_fallback(programs: list[dict], filters: dict, reason: str = "") -> dict:
+    """Score candidate programs without calling Gemini. Used when the upstream
+    is throttled so the demo never shows an empty AI Picks row."""
+    sorted_programs = sorted(programs, key=lambda p: _score_program_for_fallback(p, filters), reverse=True)
+    top = sorted_programs[:3]
+    ranked = []
+    for index, program in enumerate(top):
+        score = max(62, min(96, 90 - index * 7))
+        ranked.append(
+            {
+                "program_id": program["id"],
+                "match_score": score,
+                "reason": _fallback_reason_for(program, filters),
+                "cautions": [],
+            }
+        )
+    return {
+        "summary": "Showing top filtered matches based on your filters.",
+        "ranked_programs": ranked,
+    }
+
+
+def _score_program_for_fallback(program: dict, filters: dict) -> float:
+    score = 0.0
+    score += float(program.get("match_score", 0) or 0)
+    if program.get("eligible"):
+        score += 8
+    if program.get("scholarship"):
+        score += 3
+    if program.get("internship"):
+        score += 3
+    tuition = float(program.get("tuition", 0) or 0)
+    budget = float(filters.get("tuitionMax", 0) or 0)
+    if budget > 0 and tuition <= budget:
+        score += 5
+    return score
+
+
+def _fallback_reason_for(program: dict, filters: dict) -> str:
+    bits = []
+    if program.get("scholarship"):
+        bits.append("offers scholarship")
+    if program.get("internship"):
+        bits.append("includes internship")
+    if program.get("eligible"):
+        bits.append("you're eligible now")
+    base = f"{program['program']} at {program['university']}"
+    if bits:
+        return f"{base} — {', '.join(bits)}."
+    return f"{base} matches your current filters."
 
 
 def ask_discovery_summary(*, user, user_profile: dict | None, filters: dict | None, programs: list[dict] | None, question: str, history: list[dict] | None) -> dict:
@@ -220,11 +273,14 @@ def ask_discovery_summary(*, user, user_profile: dict | None, filters: dict | No
         },
     }
 
-    response = call_gemini_json_response(
-        payload=payload,
-        response_model=DiscoveryAssistantResponseModel,
-        error_context="Gemini discovery assistant",
-    )
+    try:
+        response = call_gemini_json_response(
+            payload=payload,
+            response_model=DiscoveryAssistantResponseModel,
+            error_context="Gemini discovery assistant",
+        )
+    except (TrackingAssistantConfigError, TrackingAssistantGenerationError):
+        return _discovery_assistant_fallback(question_text, normalized_programs)
 
     valid_program_ids = {program["id"] for program in normalized_programs}
     program_reasons = []
@@ -257,4 +313,35 @@ def ask_discovery_summary(*, user, user_profile: dict | None, filters: dict | No
         "reply": response.reply.strip(),
         "follow_up_suggestions": follow_ups[:4],
         "program_reasons": program_reasons[: len(normalized_programs)],
+    }
+
+
+def _discovery_assistant_fallback(question: str, programs: list[dict]) -> dict:
+    """Used when Gemini is unavailable — answers from program fields directly."""
+    top = programs[: min(3, len(programs))]
+    parts = []
+    for program in top:
+        name = program.get("program") or "this program"
+        university = program.get("university") or ""
+        traits = []
+        if program.get("scholarship"):
+            traits.append("scholarship-eligible")
+        if program.get("internship"):
+            traits.append("includes internship")
+        if program.get("eligible"):
+            traits.append("you qualify now")
+        if traits:
+            parts.append(f"{name} ({university}) — {', '.join(traits)}.")
+        else:
+            parts.append(f"{name} ({university}) — fits your active filters.")
+    body = (
+        "Here's a quick read on the current picks based on your filters and program data:\n\n"
+        + "\n".join(f"• {line}" for line in parts)
+    )
+    if question:
+        body += f"\n\n(Question: '{question}'. The AI assistant is temporarily busy, so this is a deterministic summary.)"
+    return {
+        "reply": body,
+        "follow_up_suggestions": _default_follow_ups(programs),
+        "program_reasons": [],
     }

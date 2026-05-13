@@ -21,7 +21,7 @@ from typing import Iterable
 from django.http import JsonResponse
 
 from apps.accounts.auth import require_role
-from apps.accounts.models import AccountProfile, StudentProfile, UserRole
+from apps.accounts.models import AccountProfile, RecruiterProfile, StudentProfile, UserRole
 from apps.tracking.models import Application, ApplicationRubricScore
 
 # Sentinel shown on the Inbox row when no reviewer is assigned yet. The frontend
@@ -357,7 +357,14 @@ def _filter_applications_for_account(account) -> Iterable[Application]:
     qs = Application.objects.select_related("program", "user", "reviewer").order_by("-updated_at")
     if account.role == UserRole.ADMIN or getattr(account.user, "is_superuser", False):
         return qs
-    # Recruiter: only applications to programs this recruiter created.
+    # Recruiters see every application to a program at their university
+    # (or any program they personally created, as a fallback for legacy rows).
+    recruiter_profile = (
+        RecruiterProfile.objects.filter(account_id=account.id).only("university_name").first()
+    )
+    university = (recruiter_profile.university_name or "").strip() if recruiter_profile else ""
+    if university:
+        return qs.filter(program__university__iexact=university)
     return qs.filter(program__created_by_id=account.user_id)
 
 

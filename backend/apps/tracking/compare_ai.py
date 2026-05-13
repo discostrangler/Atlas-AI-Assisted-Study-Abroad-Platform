@@ -4,7 +4,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .ai_common import build_student_profile_snapshot, call_gemini_json_response
+from .ai_common import (
+    TrackingAssistantConfigError,
+    TrackingAssistantGenerationError,
+    build_student_profile_snapshot,
+    call_gemini_json_response,
+)
 from .discovery_ai import DiscoveryProgramModel
 
 
@@ -97,11 +102,14 @@ def ask_compare_assistant(*, user, user_profile: dict | None, programs: list[dic
         },
     }
 
-    response = call_gemini_json_response(
-        payload=payload,
-        response_model=CompareAssistantResponseModel,
-        error_context="Gemini compare assistant",
-    )
+    try:
+        response = call_gemini_json_response(
+            payload=payload,
+            response_model=CompareAssistantResponseModel,
+            error_context="Gemini compare assistant",
+        )
+    except (TrackingAssistantConfigError, TrackingAssistantGenerationError):
+        return _compare_assistant_fallback(question_text, normalized_programs)
 
     valid_program_ids = {program["id"] for program in normalized_programs}
     program_callouts = []
@@ -135,4 +143,47 @@ def ask_compare_assistant(*, user, user_profile: dict | None, programs: list[dic
         "reply": response.reply.strip(),
         "follow_up_suggestions": follow_ups[:4],
         "program_callouts": program_callouts[: len(normalized_programs) + 1],
+    }
+
+
+def _compare_assistant_fallback(question: str, programs: list[dict]) -> dict:
+    """Fallback comparison when Gemini is unavailable. Builds a tradeoff
+    summary directly from program fields so the UI never goes empty."""
+    if len(programs) < 2:
+        return {
+            "reply": "Add at least two programs to compare to get a tradeoff summary.",
+            "follow_up_suggestions": _default_follow_ups(programs),
+            "program_callouts": [],
+        }
+    cheapest = min(programs, key=lambda p: float(p.get("tuition", 0) or 0))
+    most_expensive = max(programs, key=lambda p: float(p.get("tuition", 0) or 0))
+    with_scholarship = [p for p in programs if p.get("scholarship")]
+    with_internship = [p for p in programs if p.get("internship")]
+
+    lines = []
+    if cheapest is not most_expensive:
+        lines.append(
+            f"• Lowest tuition: {cheapest.get('program')} at {cheapest.get('university')} "
+            f"(${int(cheapest.get('tuition', 0) or 0):,})."
+        )
+        lines.append(
+            f"• Highest tuition: {most_expensive.get('program')} at {most_expensive.get('university')} "
+            f"(${int(most_expensive.get('tuition', 0) or 0):,})."
+        )
+    if with_scholarship:
+        names = ", ".join(p.get("program") for p in with_scholarship)
+        lines.append(f"• Scholarship eligible: {names}.")
+    if with_internship:
+        names = ", ".join(p.get("program") for p in with_internship)
+        lines.append(f"• Includes internship: {names}.")
+    if not lines:
+        lines.append("No standout tradeoffs on the provided fields — they look similar on cost and benefits.")
+
+    body = "Quick comparison based on program data:\n\n" + "\n".join(lines)
+    if question:
+        body += f"\n\n(Question: '{question}'. The AI assistant is temporarily busy, so this is a deterministic comparison.)"
+    return {
+        "reply": body,
+        "follow_up_suggestions": _default_follow_ups(programs),
+        "program_callouts": [],
     }

@@ -58,7 +58,6 @@ function buildPatchPayload(profile, draft) {
 }
 
 export default function ProfilePage({ profile, onProfileChange, onLogout }) {
-  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [photoFile, setPhotoFile] = useState(null);
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -114,15 +113,12 @@ export default function ProfilePage({ profile, onProfileChange, onLogout }) {
     if (!profile) return;
 
     setError("");
-    setStatus("Saving profile changes...");
 
     try {
       const updated = await updateProfile(profile.id, buildPatchPayload(profile, editDraft));
       onProfileChange(updated);
-      setStatus(`Profile #${updated.id} updated`);
     } catch (err) {
       setError(err.message);
-      setStatus("");
     }
   }
 
@@ -132,16 +128,13 @@ export default function ProfilePage({ profile, onProfileChange, onLogout }) {
 
     setError("");
     setPhotoUploading(true);
-    setStatus("Uploading photo...");
 
     try {
       const result = await uploadProfilePhoto(profile.id, photoFile);
       onProfileChange({ ...profile, photo_url: result.photo_url });
       setPhotoFile(null);
-      setStatus("Photo uploaded");
     } catch (err) {
       setError(err.message);
-      setStatus("");
     } finally {
       setPhotoUploading(false);
     }
@@ -159,7 +152,6 @@ export default function ProfilePage({ profile, onProfileChange, onLogout }) {
         summary="This page now focuses on profile management only. Authentication lives at the app entry, before any workspace navigation is shown."
       />
 
-      {status ? <section className="planner-banner">{status}</section> : null}
       {error ? <section className="planner-banner planner-banner-error">{error}</section> : null}
 
       <section className="planner-panel">

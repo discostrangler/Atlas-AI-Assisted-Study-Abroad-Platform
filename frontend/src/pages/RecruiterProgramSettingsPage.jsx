@@ -316,9 +316,7 @@ export default function RecruiterProgramSettingsPage({ currentUser }) {
         <div className="rps-save-bar-copy">
           <strong>Save your work</strong>
           <span className="rps-save-bar-hint">
-            All fields are stored in Supabase (<code>Program.listing_details</code> JSON). Required for
-            save: <em>program title</em>, <em>degree level</em>, and <em>entry term like "Fall 2026"</em>.
-            Open <Link to="/listings">My listings</Link> to see every listing you have saved.
+            Required: <em>program title</em>, <em>degree level</em>, and <em>entry term (e.g. "Fall 2026")</em>.
           </span>
         </div>
         <div className="rps-save-bar-actions">

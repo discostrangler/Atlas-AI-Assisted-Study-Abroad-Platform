@@ -33,8 +33,7 @@ export default function CalendarSyncPage() {
     }
     setRotating(true);
     try {
-      await rotateCalendarFeed();
-      const refreshed = await getCalendarFeedUrl();
+      const refreshed = await rotateCalendarFeed();
       setFeed(refreshed);
       setError("");
     } catch (e) {

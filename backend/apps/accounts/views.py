@@ -631,6 +631,7 @@ def api_login(request):
                 "logged_in": True,
                 "user_id": user.id,
                 "password_set": password_claimed,
+                "user": _serialize_user(user, account),
             },
             request,
         )
@@ -666,6 +667,7 @@ def _serialize_user_for_admin(user: User) -> dict:
         "is_active": user.is_active,
         "role": UserRole.ADMIN if user.is_superuser else (account.role if account else ""),
         "full_name": account.full_name if account else user.get_full_name(),
+        "date_joined": user.date_joined.isoformat() if user.date_joined else None,
     }
     return payload
 

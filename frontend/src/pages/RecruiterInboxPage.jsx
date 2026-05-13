@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { listRecruiterApplications, patchRecruiterApplication } from "../api/recruiterApi";
+import {
+  listRecruiterApplications,
+  patchRecruiterApplication,
+  patchRecruiterApplicationDecision,
+} from "../api/recruiterApi";
 import PageHero from "../components/PageHero";
 import {
   DEGREE_BADGE_LABELS,
@@ -71,6 +75,32 @@ function scoreToneClass(score) {
   return "";
 }
 
+const MOVE_STAGE_OPTIONS = [
+  { value: "submitted", label: "New (Submitted)", kind: "status" },
+  { value: "under_review", label: "Under review", kind: "status" },
+  { value: "admit", label: "Admit (offer)", kind: "decision" },
+  { value: "waitlist", label: "Waitlist", kind: "decision" },
+  { value: "reject", label: "Reject", kind: "decision" },
+];
+
+function _moveStagePatchFor(option) {
+  if (option.kind === "decision") {
+    return {
+      bucket:
+        option.value === "admit"
+          ? "offer"
+          : option.value === "waitlist"
+            ? "waitlist"
+            : "reject",
+      apply: (id) => patchRecruiterApplicationDecision(id, option.value),
+    };
+  }
+  return {
+    bucket: option.value === "under_review" ? "under_review" : "submitted",
+    apply: (id) => patchRecruiterApplication(id, { status: option.value }),
+  };
+}
+
 export default function RecruiterInboxPage({ currentUser }) {
   const [degreeFilter, setDegreeFilter] = useState("all");
   const [roundFilter, setRoundFilter] = useState("all");
@@ -89,6 +119,11 @@ export default function RecruiterInboxPage({ currentUser }) {
   const [assignBusy, setAssignBusy] = useState(false);
   const [assignError, setAssignError] = useState("");
   const [assignResults, setAssignResults] = useState(null);
+  const [stageModalOpen, setStageModalOpen] = useState(false);
+  const [stageRows, setStageRows] = useState([]);
+  const [stageTarget, setStageTarget] = useState("under_review");
+  const [stageBusy, setStageBusy] = useState(false);
+  const [stageError, setStageError] = useState("");
   const [backendRows, setBackendRows] = useState([]);
   const [backendState, setBackendState] = useState("idle");
   const [backendError, setBackendError] = useState("");
@@ -180,18 +215,19 @@ export default function RecruiterInboxPage({ currentUser }) {
       return { subject: "", body: "" };
     }
     const vars = buildEmailTemplateVars(emailComposeRows, INBOX_LISTING_TITLE, currentUser ?? null);
+    const programName = vars["Program Name"];
+    const orgName = vars.Organization;
+    const recruiterSig = vars["Recruiter Name"];
+    const defaultSubject = `Regarding your application — ${programName}`;
+    const defaultBody =
+      `Dear ${vars["Applicant Name"]},\n\n\n\n— ${recruiterSig}` +
+      (orgName ? `\n${orgName}` : "");
     if (emailTemplateId === RECRUITER_EMAIL_TEMPLATE_NONE) {
-      return {
-        subject: `Regarding your application — ${INBOX_LISTING_TITLE}`,
-        body: `Dear applicant,\n\n\n\n— ${INBOX_LISTING_TITLE}`,
-      };
+      return { subject: defaultSubject, body: defaultBody };
     }
     const tpl = RECRUITER_EMAIL_TEMPLATES.find((t) => t.id === emailTemplateId);
     if (!tpl) {
-      return {
-        subject: `Regarding your application — ${INBOX_LISTING_TITLE}`,
-        body: `Dear applicant,\n\n\n\n— ${INBOX_LISTING_TITLE}`,
-      };
+      return { subject: defaultSubject, body: defaultBody };
     }
     return {
       subject: fillBracketPlaceholders(tpl.subject, vars),
@@ -265,7 +301,7 @@ export default function RecruiterInboxPage({ currentUser }) {
         openAssignReviewerModal();
         break;
       case "move_stage":
-        bulkMessage(label);
+        openMoveStageModal();
         break;
       case "send_email":
         openEmailComposeModal();
@@ -332,6 +368,63 @@ export default function RecruiterInboxPage({ currentUser }) {
     setAssignResults(null);
   }
 
+  function openMoveStageModal() {
+    if (selected.size === 0) {
+      window.alert("Select at least one application.");
+      return;
+    }
+    const rows = resolveInboxRowsForExport(filtered, selected, combinedRows).filter(
+      (r) => r.backendApplicationId,
+    );
+    if (rows.length === 0) {
+      window.alert("Selected rows have no backend ID — refresh and retry.");
+      return;
+    }
+    setStageRows(rows);
+    setStageTarget("under_review");
+    setStageError("");
+    setStageModalOpen(true);
+  }
+
+  function closeMoveStageModal() {
+    if (stageBusy) return;
+    setStageModalOpen(false);
+    setStageRows([]);
+    setStageError("");
+  }
+
+  async function submitMoveStage() {
+    if (stageBusy || stageRows.length === 0) return;
+    const option = MOVE_STAGE_OPTIONS.find((o) => o.value === stageTarget);
+    if (!option) {
+      setStageError("Pick a valid stage.");
+      return;
+    }
+    const { bucket, apply } = _moveStagePatchFor(option);
+    setStageBusy(true);
+    setStageError("");
+    const snapshot = backendRows;
+    const targetIds = new Set(stageRows.map((r) => r.id));
+    setBackendRows((prev) =>
+      prev.map((row) => (targetIds.has(row.id) ? { ...row, status: bucket } : row)),
+    );
+    const settled = await Promise.allSettled(stageRows.map((r) => apply(r.backendApplicationId)));
+    const failures = settled.filter((s) => s.status === "rejected");
+    setStageBusy(false);
+    if (failures.length === 0) {
+      setStageModalOpen(false);
+      setStageRows([]);
+      setSelected(new Set());
+      return;
+    }
+    setBackendRows(snapshot);
+    setStageError(
+      failures.length === settled.length
+        ? failures[0].reason?.message || "Move stage failed."
+        : `${failures.length} of ${settled.length} updates failed.`,
+    );
+  }
+
   async function submitAssignReviewerFromModal({ clear = false } = {}) {
     if (assignBusy) return;
     const email = assignEmailDraft.trim();
@@ -350,6 +443,7 @@ export default function RecruiterInboxPage({ currentUser }) {
     const results = settled.map((s, idx) => ({
       row: assignRows[idx],
       ok: s.status === "fulfilled",
+      value: s.status === "fulfilled" ? s.value : null,
       error:
         s.status === "rejected"
           ? s.reason?.message || String(s.reason || "Request failed")
@@ -358,12 +452,24 @@ export default function RecruiterInboxPage({ currentUser }) {
     setAssignResults(results);
     setAssignBusy(false);
 
-    const anyOk = results.some((r) => r.ok);
-    if (anyOk) {
-      await refreshBackendRows();
-      if (results.every((r) => r.ok)) {
-        setSelected(new Set());
+    const successPatches = new Map();
+    for (const r of results) {
+      if (!r.ok) continue;
+      const updated = r.value?.application || r.value;
+      if (updated && r.row?.id != null) {
+        successPatches.set(r.row.id, updated);
       }
+    }
+    if (successPatches.size > 0) {
+      setBackendRows((prev) =>
+        prev.map((row) => {
+          const updated = successPatches.get(row.id);
+          return updated ? { ...row, ...updated } : row;
+        }),
+      );
+    }
+    if (results.every((r) => r.ok)) {
+      setSelected(new Set());
     }
   }
 
@@ -651,8 +757,7 @@ export default function RecruiterInboxPage({ currentUser }) {
       </div>
 
       <p className="rin-footnote">
-        Showing {filtered.length} of {combinedRows.length} applications — all rows are pulled from
-        Supabase (<code>GET /api/recruiter/applications</code>).
+        Showing {filtered.length} of {combinedRows.length} applications.
         {backendState === "loading" ? " Loading…" : ""}
         {backendState === "error" ? ` Load failed: ${backendError}` : ""}
         {" "}PhD rows have no round. Export CSV and email use the current filters.
@@ -807,31 +912,104 @@ export default function RecruiterInboxPage({ currentUser }) {
               </ul>
             ) : null}
 
-            <div className="rin-modal-actions">
+            <div className="rin-modal-actions rin-modal-actions--split">
               <button
                 type="button"
-                className="button button-secondary"
-                onClick={closeAssignReviewerModal}
-                disabled={assignBusy}
-              >
-                {assignResults && assignResults.every((r) => r.ok) ? "Close" : "Cancel"}
-              </button>
-              <button
-                type="button"
-                className="button button-secondary"
+                className="rin-modal-action-link"
                 onClick={() => submitAssignReviewerFromModal({ clear: true })}
                 disabled={assignBusy}
                 title="Remove the reviewer from all selected applications"
               >
                 {assignBusy ? "Working…" : "Clear reviewer"}
               </button>
+              <div className="rin-modal-actions-primary">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={closeAssignReviewerModal}
+                  disabled={assignBusy}
+                >
+                  {assignResults && assignResults.every((r) => r.ok) ? "Close" : "Cancel"}
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => submitAssignReviewerFromModal()}
+                  disabled={assignBusy || !assignEmailDraft.trim()}
+                >
+                  {assignBusy ? "Assigning…" : "Assign"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {stageModalOpen && (
+        <div
+          className="rin-modal-overlay"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeMoveStageModal();
+          }}
+        >
+          <div
+            className="rin-modal-panel confirm-modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rin-stage-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="rin-stage-modal-title" className="rin-modal-title">
+              Move stage
+            </h2>
+            <p className="rin-modal-sub">
+              {stageRows.length} application(s) will be moved to the selected stage.
+            </p>
+
+            <ul className="rin-assign-rowlist" aria-label="Applications to move">
+              {stageRows.map((r) => (
+                <li key={r.id}>
+                  <strong>{r.name}</strong>
+                  <span className="rin-assign-rowlist-sub">
+                    {r.program || "—"}
+                    {r.status ? ` · currently: ${INBOX_STATUS_LABELS[r.status] ?? r.status}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            <label className="rin-email-modal-field">
+              <span>New stage</span>
+              <select
+                value={stageTarget}
+                onChange={(e) => setStageTarget(e.target.value)}
+                disabled={stageBusy}
+              >
+                {MOVE_STAGE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+
+            {stageError ? <p className="rin-assign-error">{stageError}</p> : null}
+
+            <div className="rin-modal-actions rin-modal-actions--end">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={closeMoveStageModal}
+                disabled={stageBusy}
+              >
+                Cancel
+              </button>
               <button
                 type="button"
                 className="button"
-                onClick={() => submitAssignReviewerFromModal()}
-                disabled={assignBusy || !assignEmailDraft.trim()}
+                onClick={submitMoveStage}
+                disabled={stageBusy}
               >
-                {assignBusy ? "Assigning…" : "Assign"}
+                {stageBusy ? "Moving…" : "Move stage"}
               </button>
             </div>
           </div>
