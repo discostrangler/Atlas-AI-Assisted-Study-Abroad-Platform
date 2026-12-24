@@ -1,141 +1,172 @@
-# Atlas Abroad Base App
+# Atlas | AI-Assisted Study-Abroad Platform
 
-This repository contains the **Intelligent Study-Abroad Planning & Tracking Platform** described in the project proposal and sprint documents.
+Atlas is a full-stack web application for managing the study-abroad process. Students discover and compare university programs, track applications and documents, and build personalized application plans. Recruiters manage program listings and review applicants, while administrators manage users and shared application requirements.
 
-## Chosen stack
+## Features
 
-- `SQLite` for local development (PostgreSQL for production)
-- AI planning via Gemini API
-- `Django` serves the JSON API in `backend/` (no server-rendered pages — all UI lives in the SPA)
-- `React` and `Vite` for the single-page frontend in `frontend/`; the Vite dev server proxies `/api/*` to Django on port 8000
-- `Gemini` for AI-backed planning generation
-- `gunicorn` for deployment
+| Students | Recruiters | Administrators |
+| --- | --- | --- |
+| Profile-aware program discovery, shortlisting and side-by-side comparison | Create and edit program listings and admission requirements | View and manage user accounts and roles |
+| Application status tracking, milestones, tasks and deadline alerts | Applicant inbox, applicant details, reviewer assignment and internal notes | Manage the program catalog |
+| Document uploads, versioning and application-specific document requirements | Structured application review, scoring rubrics and admission decisions | Create, edit and reuse requirement templates |
+| Offer and cost comparison, AI-assisted planning and calendar export | Dashboard summaries and application pipeline management | Account activation and access management |
 
-Current implementation:
+### AI-assisted discovery and planning
 
-- It looks like a product, not a wireframe.
-- It includes a dedicated Django backend in `backend/` and a separate React frontend in `frontend/`.
-- It implements study-abroad tracking flows, planning APIs, and local SQLite-backed demo data.
-- It still uses demo data and a demo user instead of real authentication and production persistence.
+Atlas integrates the Google Gemini API into three workflows:
 
-## Feature areas included
+- **Discovery:** Rank programs against a student's profile and preferences, explain recommendations and answer questions about the catalog.
+- **Comparison:** Summarize trade-offs between shortlisted programs using their costs, eligibility, duration and other program attributes.
+- **Planning:** Generate a personalized schedule from tracked applications, deadlines and outstanding requirements. Students can ask the assistant to revise the plan and export calendar events in iCalendar format.
 
-- Overview
-- Discovery
-- Applications
-- Timeline
-- Documents
-- Planning
+Discovery and comparison also have deterministic fallbacks for when Gemini is unavailable. AI responses are validated and normalized before being returned to the frontend.
 
-## Run locally
+### Authentication and authorization
 
-1. Create and activate a virtual environment.
-2. Install dependencies:
+The application supports student and recruiter onboarding, password-based login and logout, and separate role-specific workspaces. Django handles password hashing and session authentication. Backend role checks enforce student, recruiter and administrator permissions independently of the frontend navigation. Ownership checks restrict access to another student's applications and to applications outside a recruiter's assigned programs.
 
-```bash
-pip install -r requirements.txt
+## Architecture
+
+```mermaid
+flowchart LR
+    U[Student / Recruiter / Admin] --> F[React + Vite SPA]
+    F -->|JSON API + session| B[Django]
+    B --> A[Accounts and authorization]
+    B --> T[Application tracking]
+    B --> P[AI planning]
+    A --> D[(SQLite / PostgreSQL)]
+    T --> D
+    T --> S[Document storage]
+    T --> G[Gemini API]
+    P --> G
 ```
 
-3. Start the Django backend:
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 18, React Router, Vite, JavaScript |
+| Backend | Python, Django 6, Django ORM, JSON APIs |
+| Database | SQLite for local development; PostgreSQL supported through `DATABASE_URL` (including Supabase-hosted Postgres) |
+| AI | Google Gemini API, Pydantic |
+| Testing | pytest, pytest-django, Vitest, React Testing Library |
+| Deployment | Gunicorn, Azure App Service-compatible backend, Vercel SPA configuration |
+
+The main application is split into the Django backend (`backend/`) and the React frontend (`frontend/`). The separate FastAPI implementation in `app/` is an earlier service and is not part of the current product or its test suite.
+
+## Getting started
+
+Prerequisites: Python 3.12 or later, Node.js and npm.
+
+Clone the repository and install backend dependencies:
+
+```bash
+git clone https://github.com/discostrangler/Atlas-AI-Assisted-Study-Abroad-Platform.git
+cd Atlas-AI-Assisted-Study-Abroad-Platform
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python backend/manage.py migrate
+```
+
+Optional: set the Gemini credentials in a local `.env` file at the repository root (or export them in your shell). Do not commit API keys.
+
+```dotenv
+GEMINI_API_KEY=your_api_key_here
+GEMINI_MODEL=gemini-2.5-flash
+```
+
+Without `DATABASE_URL`, Django uses a local SQLite database. Without a Gemini key, AI planning requires configuration, while discovery and comparison can use their non-AI fallback.
+
+Start the backend:
 
 ```bash
 python backend/manage.py runserver 127.0.0.1:8000
 ```
 
-`runserver` now auto-applies pending Django migrations before boot so a fresh clone does not fail on schema drift. If you ever need to disable that behavior, run with `ATLAS_AUTO_MIGRATE=0`.
-
-In production the login endpoint refuses to sign in seeded accounts that ship with no usable password (e.g. `admin@atlas.local`). For local dev, set `ALLOW_FIRST_LOGIN_CLAIM=true` to opt back into the original "first login claims a password" behavior.
-
-Or use the run script:
+In a second terminal at the repository root, start the frontend:
 
 ```bash
-./scripts/run.sh
+cd frontend
+npm ci
+npm run dev
 ```
 
-4. Start the frontend (in another terminal):
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173) and create a student or recruiter account. The Vite development server proxies API and upload requests to Django at port 8000. The backend health check is available at [http://127.0.0.1:8000/healthz](http://127.0.0.1:8000/healthz).
+
+### Optional demo data
+
+Populate the local catalog and recruiter workflow with sample programs and applications:
 
 ```bash
-cd frontend && npm install && npm run dev
+python backend/manage.py seed_demo_data
+python backend/manage.py seed_demo_interactions --recruiter-email demo.recruiter@atlas.demo
 ```
 
-5. Open `http://127.0.0.1:5173` (frontend proxies `/api` to backend on port 8000)
+The second command creates two demo programs, seven student accounts and eleven applications. On a fresh local database, the seeded recruiter can sign in with `demo.recruiter@atlas.demo` and password `demopass123`. Use these credentials only for local development.
 
-Useful local URLs (all rendered by the SPA — Django only serves `/api/*` and `/healthz`):
+Re-running the command reuses seeded records but resets seeded application fields and recruiter rubric scores. The optional `--reset` flag removes previously seeded demo users and applications before reseeding.
 
-- Frontend root: `http://127.0.0.1:5173/`
-- Discovery: `http://127.0.0.1:5173/discovery`
-- Applications: `http://127.0.0.1:5173/applications`
-- Planning: `http://127.0.0.1:5173/planning`
-- Profile: `http://127.0.0.1:5173/profile`
-- Recruiter inbox: `http://127.0.0.1:5173/inbox`
-- Django health check: `http://127.0.0.1:8000/healthz`
+## Automated testing
 
-## AI planning setup
+The repository includes backend and frontend regression tests covering authentication, role-based access, recruiter ownership, application decisions and rubrics, tracking services, planning endpoints, API error handling and React page behavior.
 
-The planning workflow uses the Gemini API for structured plan generation.
+| Suite | Framework | Reported passing tests |
+| --- | --- | ---: |
+| Backend | pytest + pytest-django | 90 |
+| Frontend | Vitest + React Testing Library | 19 |
+| **Total** | | **109** |
 
-1. Set environment variables:
+These are the recorded results in [UNIT_TEST_REPORT.md](UNIT_TEST_REPORT.md), which also documents test coverage and limitations.
+
+Run the backend suite against a local or dedicated test database (not a live database):
 
 ```bash
-export GEMINI_API_KEY=your_api_key_here
-export GEMINI_MODEL=gemini-2.5-flash
+pip install -r requirements-dev.txt
+pytest -v
 ```
 
-2. Restart the Django backend after changing the variables.
-
-## Demo data seeder
-
-To populate the recruiter inbox + student pipeline with realistic state:
+Run the frontend suite:
 
 ```bash
-python backend/manage.py seed_demo_interactions --recruiter-email <recruiter@example.com>
+cd frontend
+npm ci
+npm run test:ci
 ```
 
-This creates two demo programs, seven `@atlas.demo` students, and eleven applications spanning every pipeline status. The shared password for all seeded users is `demopass123`.
+## Deployment
 
-Re-running the command is **idempotent on row counts** — programs/students/applications/users are reused via `get_or_create`, so no duplicates appear. However it is **refresh-based on field values**: each run resets the seeded applications' `status`, `decision_outcome`, `internal_notes`, `reviewer`, `applicant_snapshot`, and that recruiter's rubric rows back to the canonical seed values. Any recruiter edits made through the UI on those seeded apps will be overwritten on the next seed.
+The repository includes a Gunicorn startup configuration for a Linux backend deployment and a Vercel rewrite configuration for client-side routing.
 
-Pass `--reset` to delete the `@atlas.demo` users (and their applications) before re-seeding.
+**Backend (Azure App Service or a compatible Python host):**
 
-## Azure deployment
-
-This project is compatible with **Azure App Service** for Linux.
-
-Recommended startup command:
+- Set `DJANGO_SECRET_KEY`, `DATABASE_URL` (PostgreSQL), `DEBUG=false`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, and `FRONTEND_APP_URL` for the deployed environment.
+- Set `GEMINI_API_KEY` and optionally `GEMINI_MODEL` server-side.
+- Apply migrations with `python backend/manage.py migrate` before starting Gunicorn.
+- Configure a persistent upload directory with `UPLOAD_DIR` and arrange production media serving.
 
 ```bash
-gunicorn backend.wsgi:application
-gunicorn config.wsgi --chdir backend
+gunicorn config.wsgi --chdir backend --timeout 120 --workers 1 --threads 2
 ```
 
-Recommended next backend additions:
+**Frontend (Vercel or a compatible static host):**
 
-- PostgreSQL for persistent storage
-- Object storage for uploaded documents
-- Real authentication and per-user records
-- Planning inputs sourced from stored applications instead of seeded fixtures
+- Use `frontend/` as the project root.
+- Set `VITE_API_BASE_URL` to the deployed Django API origin.
+- Build with `npm run build` and serve the generated `dist/` directory.
 
-## Current scope
+The current Django backend stores uploaded documents on the filesystem and generated plans in a process-local cache. Plan persistence across backend restarts and shared production media storage require additional configuration or implementation.
 
-Django and the React SPA run as separate processes. Django exposes only the JSON API (`/api/*`) and `/healthz`; the Vite SPA owns all frontend routing (Overview, Discovery, Applications, Timeline, Documents, Planning, Recruiter, Admin) and calls the Django API through the dev-server proxy.
+## Repository structure
 
-## FastAPI + Supabase bootstrap
-
-The `app/` FastAPI service can now be pointed at Supabase Postgres and Supabase Storage.
-
-Recommended environment values:
-
-```bash
-DATABASE_URL=postgresql+asyncpg://...
-AUTO_CREATE_SCHEMA=false
-STORAGE_BACKEND=supabase
-SUPABASE_URL=https://<project-ref>.supabase.co
-SUPABASE_SECRET_KEY=<server-only key>
-SUPABASE_STORAGE_BUCKET=documents
-```
-
-Then apply schema and seed demo data:
-
-```bash
-python -m app.bootstrap
+```text
+backend/
+  apps/accounts/    Authentication, profiles, roles, recruiter workflows
+  apps/tracking/    Programs, applications, documents, milestones, comparisons
+  apps/planning/    Gemini-assisted planning and calendar export
+  config/           Django configuration and routing
+frontend/
+  src/api/          API client and domain-specific requests
+  src/pages/        Student, recruiter and administrator workspaces
+  src/components/   Shared UI components
+app/                Earlier FastAPI implementation
+UNIT_TEST_REPORT.md Automated test results and coverage
 ```
